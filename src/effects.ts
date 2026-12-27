@@ -3,7 +3,7 @@ import { H, T as TILE, W, at, tiles } from "./map.ts";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { LOOK } from "./look.ts";
+import { ECHO, LOOK } from "./look.ts";
 
 // The lighting and surfaces of the beach racing game, reworked for the prison:
 // "Realistic effects": procedural noise, normal maps, roughness maps, ambient
@@ -676,8 +676,10 @@ void main(){
   gl_FragColor=vec4(min(texture2D(tColor,vUv).rgb,vec3(40.))*(s.a/w),1.);
 }`;
 
+/** Sounds the screen can show at once. */
+export const ECHOES = 26;
 const LOOK_FRAG = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tColor,tDepth; uniform mat4 uInvProj,uCam; uniform vec2 uTexel; uniform vec3 uHero; uniform float uTime;
+varying vec2 vUv; uniform sampler2D tColor,tDepth; uniform mat4 uInvProj,uCam; uniform vec2 uTexel; uniform vec3 uHero; uniform float uTime; uniform vec4 uEcho[${ECHOES}]; uniform vec2 uReach[${ECHOES}];
 ${NOISE}
 vec3 P(vec2 u){ vec4 p=uInvProj*vec4(vec3(u,texture2D(tDepth,u).x)*2.-1.,1.); return p.xyz/p.w; }
 vec3 nrm(vec2 u){ vec3 a=P(u); return normalize(cross(P(u+vec2(uTexel.x,0.))-a,P(u+vec2(0.,uTexel.y))-a)); }
@@ -695,6 +697,26 @@ void main(){
   float off=abs(vUv.y-.5),r=smoothstep(.2,.55,off)*7.*uTexel.y/uTexel.y; vec3 s=c; float k=1.;
   for(int i=0;i<20;i++){ float a=float(i)*2.4,q=sqrt((float(i)+.5)/20.)*r; s+=texture2D(tColor,vUv+vec2(cos(a),sin(a))*q*uTexel).rgb; k++; }
   c=s/k; vec2 v=vUv-.5; c*=1.1-dot(v,v)*1.1;
+#elif ${ECHO ? 1 : 0}
+  float e=edge(1.5),keep=smoothstep(.2,.36,sat(c))*smoothstep(.06,.16,max(c.r,c.g))*step(c.b*1.12,max(c.r,c.g)),heard=0.,wave=0.;
+  // Every sound is a growing ball. What it touches is drawn, then fades from memory
+  for(int i=0;i<${ECHOES};i++){
+    float R=uReach[i].x,age=uEcho[i].w; if(R<=0.) continue;
+    float d=distance(w,uEcho[i].xyz),since=age-d/20.; if(d>R||since<0.) continue;
+    float far=1.-d/R; heard=max(heard,exp(-since*uReach[i].y)*min(1.,far*2.2));
+    wave=max(wave,smoothstep(.055,0.,since)*far);
+  }
+  float me=length((w-uHero).xz); heard=max(heard,.55*smoothstep(1.7,.3,me));
+  float lit=l*1.2*heard,h1=abs(fract((px.x+px.y)*.085)-.5)*2.;
+  float ink=lit>.6?1.:lit>.38?step(.28,h1):lit>.2?step(.62,h1):lit>.09?step(.86,h1):0.;
+  vec3 paper=vec3(.95,.92,.85),night=vec3(.02,.02,.035),o=mix(night,paper,ink);
+  o=mix(o,mix(paper*clamp(.05*smoothstep(16.,4.,me)+heard*1.3,0.,1.),night,smoothstep(.25,.5,lit)),e);
+  o=mix(o,paper,wave*.75*step(.5,fract((px.x-px.y)*.05)+wave*.6));
+  float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));
+  vec3 hot=(c-lo)/max(hi-lo,.001)*vec3(.96,.8,.7)+vec3(0.,.1,.1);
+  c=mix(o,hot,keep*(1.-e*.55)*smoothstep(.7,1.1,me));
+  // The hero keeps flat comic colours
+  if(me<.8&&w.y>uHero.y+.1&&abs(w.y-1.25)>.03){ vec3 q=texture2D(tColor,vUv).rgb; q*=(floor(l*4.)+.75)/4./max(l,.03)*1.15; c=mix(min(q,1.),night,e*.9); }
 #elif ${LOOK === "ink" ? 1 : 0}
   float e=edge(1.6),d=distance(w.xz,uHero.xz),keep=smoothstep(.2,.36,sat(c))*smoothstep(.06,.16,max(c.r,c.g))*step(c.b*1.12,max(c.r,c.g));
   // The world is black. A little light follows you, robots carry the rest
@@ -728,6 +750,9 @@ export class Pipeline {
   private shown!: T.WebGLRenderTarget;
   private lookQuad = null as FullScreenQuad | null;
   hero = new T.Vector3();
+  /** Where each sound started, how old it is and how far it carries. */
+  echo = Array.from({ length: ECHOES }, () => new T.Vector4(0, 0, 0, 99));
+  reach = Array.from({ length: ECHOES }, () => new T.Vector2());
   private frames = 0;
   private times: number[] = [];
   private strikes = 0;
@@ -741,6 +766,8 @@ export class Pipeline {
     uTexel: { value: new T.Vector2() },
     uHero: { value: new T.Vector3() },
     uCam: { value: new T.Matrix4() },
+    uEcho: { value: [] as T.Vector4[] },
+    uReach: { value: [] as T.Vector2[] },
   };
   private halfQuad = this.quad(HALF_FRAG);
   private mixQuad = this.quad(MIX_FRAG);
@@ -901,7 +928,7 @@ export class Pipeline {
     if (LOOK) {
       this.output.render(r, this.shown, this.mixed, 0, false);
       u.tColor.value = this.shown.texture;
-      u.uHero.value.copy(this.hero); u.uCam.value.copy(c.matrixWorld);
+      u.uHero.value.copy(this.hero); u.uEcho.value = this.echo; u.uReach.value = this.reach; u.uCam.value.copy(c.matrixWorld);
       u.uTexel.value.set(1 / this.main.width, 1 / this.main.height);
       r.setRenderTarget(null);
       (this.lookQuad ??= this.quad(LOOK_FRAG)).render(r);

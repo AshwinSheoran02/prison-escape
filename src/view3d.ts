@@ -8,8 +8,9 @@ import { Kit, ball, cyl, neon } from "./kit.ts";
 import { LEVEL_COLOR, makeFloor } from "./floor.ts";
 import { WALL, makeScenery } from "./scenery.ts";
 import { makeArm, makeBoat, makeBuoy, makeCamera, makeDonkey, makeDrone, makeGuard, HERO, inmateLook, makePerson, type Gait } from "./actors.ts";
+import { ECHOES } from "./effects.ts";
 
-import { LOOK, cast, tone } from "./look.ts";
+import { ECHO, LOOK, cast } from "./look.ts";
 
 const TAU = Math.PI * 2, HALF = Math.PI / 2;
 const RED = neon("#ff2a3c", 1), GOLD = neon("#ffd98a", 1), AMBER = neon("#ff9430", 1), WHITE = neon("#dff0ff", 1), ORANGE = neon("#ff6a1c", 1), CYAN = neon("#3fd0ff", 1), GREEN = neon("#4be08a", 1), DUST = neon("#c9b79a", 1);
@@ -141,7 +142,10 @@ export function make3d(): View {
   const prints: { x: number; z: number; dir: number; age: number; c: THREE.Color }[] = [], motes: { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; r: number; c: THREE.Color; a: number }[] = [];
   const mote = (x: number, y: number, z: number, v: number, vy: number, life: number, size: number, c: THREE.Color, a: number) => { const t = Math.random() * TAU; if (motes.length < 260) motes.push({ x, y, z, vx: Math.cos(t) * v, vy, vz: Math.sin(t) * v, age: 0, life, r: size, c, a }); };
   const eye = { x: W / 2, z: H / 2, d: 80, tilt: 1.05 }, aim = new THREE.Vector3(), hit = new THREE.Vector3(), rayc = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), m4 = new THREE.Matrix4(), tip = new THREE.Vector3();
+  let airTime = 0, somersault = false, tapping = 0;
+  const pulses: { x: number; y: number; z: number; age: number; r: number; fade: number; mine: boolean }[] = [], heard = new WeakSet<object>(), hum = new Map<string, number>();
   let w = 1, h = 1, wasWide = true, half = 0, clock = 0, lastPhase = 0;
+  let lift = 0;
   const calm = new THREE.Color("#dfe9ff"), alarm = new THREE.Color("#ff3048");
   const flat = (o: THREE.Object3D, x: number, z: number, dir: number) => { o.position.x = x; o.position.z = z; o.rotation.y = -dir; };
   return {
@@ -149,17 +153,19 @@ export function make3d(): View {
     resize(a, b) { w = a; h = b; cam.aspect = a / b; cam.updateProjectionMatrix(); pipe.resize(); },
     pick(px, py) { rayc.setFromCamera(new THREE.Vector2((px / w) * 2 - 1, 1 - (py / h) * 2), cam); rayc.ray.intersectPlane(ground, hit); return { x: hit.x, y: hit.z }; },
     draw(f, dt) {
+      const high = f.player.z ?? 0;
       const { sim, now } = f, wide = f.overview || f.menu; clock += dt;
-      const gait: Gait = sim.p.speed < 0.2 ? (sim.p.sneak ? "sneak" : "idle") : sim.p.sneak ? "sneak" : sim.p.run ? "run" : "walk";
+      const flying = f.sim.p.vz !== 0; airTime = flying ? airTime + dt : 0; if (f.sim.events.some((q) => q.type === "tap")) tapping = 0.3; tapping -= dt; if (flying && airTime === dt) somersault = f.sim.p.run || f.sim.p.peak > 1.5;
+      const gait: Gait = flying ? (somersault ? "flip" : "leap") : tapping > 0 ? "tap" : sim.p.speed < 0.2 ? (sim.p.sneak ? "sneak" : "idle") : sim.p.sneak ? "sneak" : sim.p.run ? "run" : "walk";
       // ---- Camera: closer when sneaking, further back when running ----
-      const fit = Math.max(96, 112 / cam.aspect), close = (gait === "sneak" ? 18.5 : gait === "run" ? 23 : 21) * Math.max(1, 1.25 / cam.aspect), ahead = gait === "run" ? 1.6 : 0.7;
-      const want = wide ? (f.menu ? { x: 31, z: 28, d: fit * 0.56, tilt: 0.86 } : { x: W / 2, z: H / 2 + 2, d: fit, tilt: 1.25 }) : { x: f.player.x + Math.cos(f.player.dir) * ahead, z: f.player.y + 0.5 + Math.sin(f.player.dir) * ahead * 0.6, d: close, tilt: 0.98 };
+      const fit = Math.max(96, 112 / cam.aspect), close = (ECHO ? (f.sim.p.run ? 19 : 16.5) : gait === "sneak" ? 18.5 : gait === "run" ? 23 : 21) * Math.max(1, 1.25 / cam.aspect), ahead = gait === "run" ? 1.6 : 0.7;
+      const want = wide ? (f.menu ? { x: 31, z: 28, d: fit * 0.56, tilt: 0.86 } : { x: W / 2, z: H / 2 + 2, d: fit, tilt: 1.25 }) : { x: f.player.x + Math.cos(f.player.dir) * ahead, z: f.player.y + 0.5 + Math.sin(f.player.dir) * ahead * 0.6, d: close, tilt: ECHO ? 0.84 : 0.98 };
       const e = 1 - Math.exp(-dt * (wide || wasWide ? 3.4 : 5.5)), ed = 1 - Math.exp(-dt * (wide || wasWide ? 3.4 : 2.2));
       if (!wide && eye.d < 30) wasWide = false; if (wide) wasWide = true;
       eye.x += (want.x - eye.x) * e; eye.z += (want.z - eye.z) * e; eye.d += (want.d - eye.d) * ed; eye.tilt += (want.tilt - eye.tilt) * ed;
       const sway = f.menu ? Math.sin(now * 0.08) * 0.45 : 0, shift = f.menu && cam.aspect > 1.2 ? -eye.d * 0.17 : 0;
       cam.position.set(eye.x + shift * Math.cos(sway) + Math.sin(sway) * Math.cos(eye.tilt) * eye.d, Math.sin(eye.tilt) * eye.d, eye.z - shift * Math.sin(sway) + Math.cos(sway) * Math.cos(eye.tilt) * eye.d);
-      cam.lookAt(aim.set(eye.x + shift * Math.cos(sway), 0.6, eye.z - shift * Math.sin(sway))); cam.updateMatrixWorld();
+      lift += ((wide ? 0 : high) - lift) * Math.min(1, dt * 6); cam.position.y += lift; cam.lookAt(aim.set(eye.x + shift * Math.cos(sway), 0.6 + lift, eye.z - shift * Math.sin(sway))); cam.updateMatrixWorld();
       glow.right.setFromMatrixColumn(cam.matrixWorld, 0); glow.up.setFromMatrixColumn(cam.matrixWorld, 1);
       pipe.shadowSize(eye.d < 32 ? 46 : 110); pipe.aimSun(aim);
       const loud = sim.alarm > 0 && !f.menu, beat = 0.5 + 0.5 * Math.sin(now * 7);
@@ -178,7 +184,8 @@ export function make3d(): View {
       marks.forEach((m) => (m.s.visible = false)); let mk = 0;
       f.guards.forEach((g, i) => {
         const b = guards[i], mode = sim.guards[i].mode, seen = near(g.x, g.y), moved = Math.hypot(g.x - b.x, g.y - b.z) > dt * 0.3; b.x = g.x; b.z = g.y; b.root.visible = seen; if (!seen) return;
-        flat(b.root, g.x, g.y, g.dir); b.pose(mode, moved, now, dt);
+        flat(b.root, g.x, g.y, g.dir); b.pose(mode, moved, sim.guards[i].stun ? 0 : now, dt); b.root.rotation.z = sim.guards[i].stun ? Math.min(1.35, b.root.rotation.z + dt * 6) : 0;
+        if (sim.guards[i].stun) { for (let q = 0; q < 3; q++) { const a = now * 5 + q * 2.1; glow.puff(g.x + Math.cos(a) * 0.5, 0.9, g.y + Math.sin(a) * 0.5, 0.09, GOLD, 1.5); } return; }
         const c = mode === "patrol" ? AMBER : RED, ex = g.x + Math.cos(g.dir) * 0.42, ez = g.y + Math.sin(g.dir) * 0.42;
         glow.beam(ex, 1.75, ez, g.x + Math.cos(g.dir) * 0.6, g.y + Math.sin(g.dir) * 0.6, fan(sim, g.x, g.y, g.dir, GUARD_FOV, sim.guards[i].range, rays), c, mode === "patrol" ? 0.95 : 1);
         if (mode !== "patrol" && mk < marks.length) {
@@ -193,12 +200,14 @@ export function make3d(): View {
       });
 
       // ---- The prisoner, the noise and the prints ----
-      hero.pose(gait, sim.p.speed, dt, now); flat(hero.root, f.player.x, f.player.y, f.player.dir); hero.root.visible = !f.menu;
+      hero.pose(gait, sim.p.speed, dt, now, gait === "flip" ? Math.min(TAU, (airTime / 0.72) * TAU) : 0); hero.root.position.y += high;
+      if (flying && !f.menu) glow.hoop(f.player.x, f.player.y, 0.42, 0.2, WHITE, 0.8, sim.ground(f.player.x, f.player.y) + 0.07, 24);
+      flat(hero.root, f.player.x, f.player.y, f.player.dir); hero.root.visible = !f.menu;
       if (hero.phase < lastPhase) half = 0; lastPhase = hero.phase;
       const step = Math.floor(hero.phase / Math.PI);
       if (step !== half && !f.menu) { half = step; if (gait === "run") for (let i = 0; i < 3; i++) mote(f.player.x, 0.12, f.player.y, 0.6, 0.5, 0.45, 0.17, DUST, 0.5); }
       // One thin ring shows how far a sound carries
-      if (!wide) for (const s of f.noises) { const k = s.age / 0.7; if (k < 1) glow.hoop(s.x, s.y, s.r * (1 - (1 - k) ** 2), 0.09, WHITE, (s.r > 3 ? 0.4 : 0.22) * (1 - k), 0.05, 56); }
+      if (!wide && !ECHO) for (const s of f.noises) { const k = s.age / 0.7; if (k < 1) glow.hoop(s.x, s.y, s.r * (1 - (1 - k) ** 2), 0.09, WHITE, (s.r > 3 ? 0.4 : 0.22) * (1 - k), 0.05, 56); }
       // The other prisoners keep busy
       for (const m of inmates) {
         if (!(m.root.visible = near(m.x, m.y))) continue;
@@ -233,7 +242,21 @@ export function make3d(): View {
       if (sim.bray > 6.5 && Math.random() < dt * 20) mote(donkey.root.position.x + 1.5, 2, DONKEY.y + 0.4, 1.2, 0.6, 0.6, 0.14, GOLD, 0.9);
       cans.forEach((m, i) => { const c = sim.cans[i]; m.visible = !!c; if (c) { m.position.set(c.x, 0.1 + Math.sin(Math.min(1, c.life / 0.75) * Math.PI) * 1.4, c.y); m.rotation.set(c.life * 14, 0, HALF); } });
       spare.forEach((m, i) => { const p = PICKUPS[i]; m.visible = !sim.taken[i] && near(p.x, p.y); if (m.visible) { m.position.set(p.x, 0.42 + Math.sin(now * 2.5 + i) * 0.06, p.y); m.rotation.set(0.3, now * 1.6, 0); m.scale.setScalar(1.5); glow.hoop(p.x, p.y, 0.5, 0.3, CYAN, 0.9); } });
-      glow.flush(); if (LOOK) pipe.hero.set(f.player.x, 0, f.player.y); pipe.render(clock, dt);
+      glow.flush(); if (ECHO) {
+        // Everything that makes a sound sends out a wave
+        const emit = (x: number, y: number, z: number, rad: number, fade: number, mine = false) => { pulses.push({ x, y, z, age: 0, r: rad, fade, mine }); if (pulses.length > 80) pulses.shift(); };
+        const every = (key: string, gap: number, x: number, z: number, rad: number, y = 0.5) => { if (!near(x, z)) return; const q = (hum.get(key) ?? Math.random() * gap) - dt; if (q <= 0) emit(x, y, z, rad, 1.5); hum.set(key, q <= 0 ? gap : q); };
+        for (const q of f.noises) if (!heard.has(q)) { heard.add(q); emit(q.x, Math.abs(q.x - f.player.x) + Math.abs(q.y - f.player.y) < 1.5 ? high + 0.1 : 0.2, q.y, q.show ?? 8, (q.show ?? 8) > 15 ? 0.55 : 0.95, true); }
+        f.guards.forEach((g, i) => { if (!sim.guards[i].stun) every(`g${i}`, 0.8, g.x, g.y, 4.2, 0.8); });
+        inmates.forEach((m, i) => { const [gap, rad] = ({ dribble: [0.35, 4], chat: [1.3, 2.6], lift: [1.4, 3], pushup: [1.8, 2.2], cheer: [0.9, 3.4], sweep: [1.1, 2.6], pace: [0.6, 1.8], eat: [1.5, 2], sleep: [2.6, 2] } as Record<string, number[]>)[m.act] ?? [2.4, 1.8]; every(`i${i}`, gap, m.x, m.y, rad); });
+        cams.forEach((_, i) => every(`c${i}`, 1.2, CAMERAS[i].x, CAMERAS[i].y, 2.6, 2)); every("donkey", 2.2, DONKEY.x, DONKEY.y, 3.4);
+        props.forEach((p, i) => { if (["boiler", "reactor", "turbine", "press", "belt", "rack", "holo", "arm"].includes(p.kind)) every(`p${i}`, 1.7, p.x + p.w / 2, p.y + p.h / 2, 2.4 + Math.max(p.w, p.h) * 0.4); });
+        if (f.menu && !(hum.get("menu")! > now)) { hum.set("menu", now + 2.4); emit(33, 1, 25, 46, 0.5, true); }
+        for (let i = pulses.length - 1; i >= 0; i--) { const p = pulses[i]; p.age += dt; if ((p.age - p.r / 20) * p.fade > 4) pulses.splice(i, 1); }
+        const from = (p: (typeof pulses)[0]) => (p.mine ? p.age * 0.5 : 10 + Math.hypot(p.x - eye.x, p.z - eye.z)), list = [...pulses].sort((a, b) => from(a) - from(b));
+        for (let i = 0; i < ECHOES; i++) { const p = list[i]; if (p) { pipe.echo[i].set(p.x, p.y, p.z, p.age); pipe.reach[i].set(p.r, p.fade); } else pipe.reach[i].set(0, 0); }
+      }
+      if (LOOK) pipe.hero.set(f.player.x, high, f.player.y); pipe.render(clock, dt);
     },
   };
 }

@@ -17,6 +17,10 @@ export function play(name: string) {
     case "door": return tone("sawtooth", 90, 180, 0.18, 0.04);
     case "throw": return tone("sine", 400, 900, 0.12, 0.06);
     case "clank": tone("square", 1900, 1200, 0.09, 0.05); return tone("square", 1300, 900, 0.14, 0.04, 0.09);
+    case "jump": return tone("sine", 180, 420, 0.14, 0.05);
+    case "land": tone("triangle", 120, 40, 0.16, 0.16); return tone("square", 70, 40, 0.08, 0.04);
+    case "tap": tone("square", 2400, 1700, 0.05, 0.07); return tone("sine", 1500, 700, 0.5, 0.04, 0.04);
+    case "stomp": tone("square", 300, 60, 0.2, 0.09); return tone("sawtooth", 900, 90, 0.5, 0.05, 0.05);
     case "use": tone("square", 520, 520, 0.08, 0.05); return tone("square", 780, 780, 0.12, 0.05, 0.09);
     case "alarm": case "siren": return tone("sawtooth", 520, 880, 0.4, 0.05);
     case "bray": for (let i = 0; i < 3; i++) { tone("sawtooth", 620, 700, 0.22, 0.08, i * 0.5); tone("sawtooth", 210, 170, 0.24, 0.1, i * 0.5 + 0.24); } return;

@@ -85,11 +85,11 @@ export function fan(sim: Sim, x: number, y: number, dir: number, fov: number, ra
   return pts;
 }
 
-export type Pose = { x: number; y: number; dir: number };
+export type Pose = { z?: number; x: number; y: number; dir: number };
 /** One drawn moment, already smoothed between two steps of the rules. */
 export type Frame = {
   sim: Sim; now: number; player: Pose; guards: Pose[]; drones: Pose[]; ghost: Pose | null;
-  overview: boolean; menu: boolean; noises: { x: number; y: number; r: number; age: number }[];
+  overview: boolean; menu: boolean; noises: { x: number; y: number; r: number; age: number; show?: number }[];
 };
 export interface View {
   el: HTMLCanvasElement;

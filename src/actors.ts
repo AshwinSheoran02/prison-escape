@@ -1,6 +1,7 @@
 // Everyone and everything that moves. All of them face +x, like the rules do.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { ECHO } from "./look.ts";
 import { Kit, ball, cyl, pill, ring } from "./kit.ts";
 
 const HALF = Math.PI / 2;
@@ -15,7 +16,7 @@ function label(text: string, w: number, h: number, ink: string, back?: string) {
 }
 
 // ------------------------------------------------------------------ people ---
-export type Gait = "idle" | "sneak" | "walk" | "run";
+export type Gait = "leap" | "flip" | "tap" | "idle" | "sneak" | "walk" | "run";
 type Look = { suit: string; trim: string; skin: string; hair: string; top: "cap" | "tuft" | "bald" | "mop" | "beard"; size?: number; ghost?: boolean };
 export const HERO: Look = { suit: "#ff7a1a", trim: "#e25a08", skin: "#f2b48a", hair: "#4a2b1a", top: "tuft" };
 /** The others wear blue, so you never lose yourself in the crowd. */
@@ -39,6 +40,9 @@ function target(act: string, t: number, phase: number): number[] {
       else set({ hip: 0.56 + Math.abs(s(t * 6)) * 0.05, lz: s(t * 6) * 0.5, rz: -s(t * 6) * 0.5, le: 0.9, re: 0.9, twist: s(t * 6) * 0.2 });
       break;
     }
+    case "leap": set({ hip: 0.6, lean: 0.25, lz: 2.2, rz: 1.9, lx: 0.5, rx: 0.5, le: 0.4, re: 0.4, lt: 1.2, lk: 1.5, rt: -0.4, rk: 0.6, headZ: 0.1 }); break;
+    case "flip": set({ hip: 0.75, lean: 0.7, lz: 1.3, rz: 1.3, le: 1.2, re: 1.2, lt: 1.7, rt: 1.7, lk: 1.9, rk: 1.9, headZ: -0.3 }); break;
+    case "tap": set({ hip: 0.46, lean: 0.4, rz: 1.0, re: 0.15, lz: -0.5, lx: 0.5, lt: 0.7, lk: 0.9, rt: -0.2, rk: 0.5, headY: 0.4 }); break;
     case "sneak": { const a = s(phase); set({ hip: 0.4, lean: 0.6, headZ: 0.5, headY: s(t * 1.7) * 0.35, lz: 1.15 + a * 0.2, rz: 1.15 - a * 0.2, le: 1.2, re: 1.2, lx: 0.25, rx: 0.25, lt: 0.75 + a * 0.4, rt: 0.75 - a * 0.4, lk: 1.35 + Math.max(0, Math.cos(phase)) * 0.4, rk: 1.35 + Math.max(0, -Math.cos(phase)) * 0.4 }); break; }
     case "walk": { const a = s(phase), c = Math.cos(phase); set({ hip: 0.54 + Math.abs(c) * 0.03, lean: 0.06, side: a * 0.07, twist: a * 0.16, lz: -a * 0.65, rz: a * 0.65, le: 0.4, re: 0.4, lt: a * 0.62, rt: -a * 0.62, lk: Math.max(0, c) * 0.8, rk: Math.max(0, -c) * 0.8, headX: -a * 0.06 }); break; }
     case "run": { const a = s(phase), c = Math.cos(phase); set({ hip: 0.55 + Math.abs(a) * 0.12, lean: 0.34, twist: a * 0.3, headZ: 0.22, lz: -a * 1.2, rz: a * 1.2, le: 1.6, re: 1.6, lt: 0.2 + a * 1.05, rt: 0.2 - a * 1.05, lk: 0.3 + Math.max(0, c) * 1.4, rk: 0.3 + Math.max(0, -c) * 1.4 }); break; }
@@ -73,9 +77,15 @@ export function makePerson(look: Look, prop = "") {
   else if (look.top === "beard") f.add("fur", hair, ball(0.27, 0.75, 0.62, 1.02, 16), 0.09, 0.09, 0).add("fur", hair, new THREE.SphereGeometry(0.325, 20, 10, 0, 6.3, 0, 1), -0.03, 0.28, 0, 0, 0, 0.5);
   const head = joint(body, 0.02, 0.52, 0, f); head.add(...face.build().children);
   const eyes = joint(head, 0, 0.29, 0, new Kit(0).add("paint", "#ffffff", ball(0.09, 0.55, 1.1, 0.9, 14), 0.268, 0, 0.115).add("paint", "#ffffff", ball(0.09, 0.55, 1.1, 0.9, 14), 0.268, 0, -0.115).add("paint", "#1a1f3d", ball(0.045, 0.6, 1.15, 1, 12), 0.308, 0, 0.105).add("paint", "#1a1f3d", ball(0.045, 0.6, 1.15, 1, 12), 0.308, 0, -0.105));
+  const blind = ECHO && look === HERO;
+  if (blind) { // a strip of bedsheet over the eyes, tied at the back
+    const b = new Kit(0).add("cloth", "#ffffff", cyl(0.328, 0.328, 0.13, 26), 0, 0.29, 0); for (const s of [-1, 1]) b.add("cloth", "#ffffff", new THREE.BoxGeometry(0.34, 0.07, 0.025), -0.44, 0.24, s * 0.06, 0, s * 0.3, 0.35 + s * 0.12);
+    eyes.visible = false; head.add(...b.build().children);
+  }
   const arm = (s: number) => { const up = joint(body, 0, 0.42, s * 0.265, kit().add("cloth", suit, pill(0.083, 0.13), 0, -0.1, 0)); const fore = joint(up, 0, -0.21, 0, kit().add("cloth", suit, pill(0.075, 0.06), 0, -0.05, 0).add("cloth", trim, cyl(0.088, 0.088, 0.04, 12), 0, -0.12, 0).add("skin", skin, ball(0.092, 1, 1.05, 0.85, 12), 0, -0.2, 0).add("skin", skin, ball(0.035, 1, 1, 1, 8), 0.07, -0.17, 0)); return { up, fore, s }; };
   const leg = (s: number) => { const up = joint(hips, 0, 0.0, s * 0.125, kit().add("cloth", suit, pill(0.112, 0.1), 0, -0.1, 0)); const k = kit().add("cloth", suit, pill(0.1, 0.06), 0, -0.08, 0).add("cloth", trim, cyl(0.115, 0.115, 0.04, 12), 0, -0.165, 0).add("rubber", shoe, ball(0.13, 1.35, 0.72, 0.95, 14), 0.045, -0.235, 0).box("rubber", "#ffffff", 0.045, -0.318, 0, 0.3, 0.035, 0.2); if (look === HERO && s > 0) k.add("metal", "#2c325c", ring(0.12, 0.03, 16), 0, -0.14, 0, HALF).add("glow", "#ff2f45", ball(0.03, 1, 1, 1, 8), 0.03, -0.14, 0.15); return { up, shin: joint(up, 0, -0.24, 0, k), s }; };
   const L = arm(1), R = arm(-1), LL = leg(1), RL = leg(-1);
+  if (blind) joint(R.fore, 0.03, -0.2, 0, kit().add("metal", "#ffffff", cyl(0.02, 0.026, 1.05, 8), 0.2, -0.34, 0, 0, 0, 0.5).add("paint", "#ff3b2a", cyl(0.03, 0.03, 0.16, 8), 0.4, -0.7, 0, 0, 0, 0.5));
   let ballMesh: THREE.Group | null = null;
   if (prop === "lift") joint(R.fore, 0, -0.24, 0.27, kit().add("metal", "#c9d4f5", cyl(0.025, 0.025, 1.5, 8), 0, 0, 0, HALF).add("rubber", "#ea5a4a", cyl(0.2, 0.2, 0.09, 18), 0, 0, 0.62, HALF).add("rubber", "#ea5a4a", cyl(0.2, 0.2, 0.09, 18), 0, 0, -0.62, HALF));
   if (prop === "sweep") { const b = joint(body, 0.38, 0.1, 0, kit().add("wood", "#c58a55", cyl(0.025, 0.025, 1.15, 8), 0, 0.0, 0).block("wood", "#ffc233", 0, -0.68, 0, 0.12, 0.16, 0.42, 0.03)); b.rotation.z = 0.35; }
@@ -86,14 +96,14 @@ export function makePerson(look: Look, prop = "") {
   const now = STAND.slice(); let phase = 0, still = 0, last = "";
   return {
     root, get phase() { return phase; },
-    pose(act: string, speed: number, dt: number, t: number) {
+    pose(act: string, speed: number, dt: number, t: number, spin = 0) {
       phase += (dt * speed * Math.PI) / (act === "run" ? 1.35 : act === "sneak" ? 0.55 : 0.72);
       still = act === last ? still + dt : 0; last = act;
       const to = target(act, act === "idle" ? still + 1 : t, phase), k = 1 - Math.exp(-dt * (act === "run" || act === "walk" ? 18 : 9)); for (let i = 0; i < now.length; i++) now[i] += (to[i] - now[i]) * k;
       const g = (i: number) => now[i];
       if (act === "sleep") { root.position.y = (0.52 + g(N.up)) * 1; body.position.set(0, 0, 0); hips.position.y = -0.1; hips.rotation.set(0, 0, HALF); }
       else if (act === "pushup") { root.position.y = 0; hips.position.y = g(N.hip); hips.rotation.set(0, 0, -HALF + 0.12); }
-      else { root.position.y = g(N.up); hips.position.y = g(N.hip); hips.rotation.set(g(N.side) * 0.4, 0, 0); body.rotation.set(g(N.side), g(N.twist), -g(N.lean)); }
+      else { root.position.y = g(N.up); hips.position.y = g(N.hip); hips.rotation.set(g(N.side) * 0.4, 0, 0); body.rotation.set(g(N.side), g(N.twist), -g(N.lean)); if (spin) hips.rotation.z = -spin; }
       head.rotation.set(g(N.headX), g(N.headY), g(N.headZ));
       const b = t % 3.7; eyes.scale.y = act === "sleep" ? 0.12 : b < 0.13 ? 0.1 : 1;
       L.up.rotation.set(-g(N.lx), 0, g(N.lz)); L.fore.rotation.z = g(N.le); R.up.rotation.set(g(N.rx), 0, g(N.rz)); R.fore.rotation.z = g(N.re);

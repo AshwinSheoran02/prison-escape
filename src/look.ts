@@ -1,7 +1,10 @@
 // Style trials, chosen with ?look=card, ?look=ink or ?look=blue in the address.
 import * as THREE from "three";
-export type LookName = "" | "card" | "ink" | "blue";
-export const LOOK = (new URLSearchParams(location.search).get("look") ?? "") as LookName;
+export type LookName = "" | "card" | "ink" | "blue" | "echo";
+const asked = (new URLSearchParams(location.search).get("look") ?? "") as LookName;
+/** The blind hero: ink, but only what makes a sound can be seen. */
+export const ECHO = asked === "echo";
+export const LOOK: LookName = ECHO ? "ink" : asked;
 /** True while the prisoner is being built, so their colours are left alone. */
 export const cast = { keep: false };
 const hsl = { h: 0, s: 0, l: 0 }, c = new THREE.Color();
