@@ -3,6 +3,7 @@ import { H, T as TILE, W, at, tiles } from "./map.ts";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { LOOK } from "./look.ts";
 
 // The lighting and surfaces of the beach racing game, reworked for the prison:
 // "Realistic effects": procedural noise, normal maps, roughness maps, ambient
@@ -77,8 +78,8 @@ const coastTexture = (() => {
   return t;
 })();
 const SHADOW_RANGE = 440;
-export const sunDir = new T.Vector3(-84, 100, -40).normalize();
-const sunColor = new T.Color("#ffeccb");
+export const sunDir = (LOOK === "card" ? new T.Vector3(-90, 70, -60) : LOOK === "ink" ? new T.Vector3(-80, 48, -46) : new T.Vector3(-84, 100, -40)).normalize();
+const sunColor = new T.Color(LOOK === "card" ? "#ffe9d2" : LOOK ? "#ffffff" : "#ffeccb");
 
 // Shared by every shader. Setting a strength to 0 switches that effect off.
 export const fx = {
@@ -675,6 +676,43 @@ void main(){
   gl_FragColor=vec4(min(texture2D(tColor,vUv).rgb,vec3(40.))*(s.a/w),1.);
 }`;
 
+const LOOK_FRAG = /* glsl */ `
+varying vec2 vUv; uniform sampler2D tColor,tDepth; uniform mat4 uInvProj,uCam; uniform vec2 uTexel; uniform vec3 uHero; uniform float uTime;
+${NOISE}
+vec3 P(vec2 u){ vec4 p=uInvProj*vec4(vec3(u,texture2D(tDepth,u).x)*2.-1.,1.); return p.xyz/p.w; }
+vec3 nrm(vec2 u){ vec3 a=P(u); return normalize(cross(P(u+vec2(uTexel.x,0.))-a,P(u+vec2(0.,uTexel.y))-a)); }
+float edge(float w){
+  vec2 d=uTexel*w; vec3 c=P(vUv),n=nrm(vUv); float e=0.;
+  for(int i=0;i<4;i++){ vec2 o=(i==0?vec2(1,0):i==1?vec2(-1,0):i==2?vec2(0,1):vec2(0,-1))*d; vec3 q=P(vUv+o);
+    e=max(e,smoothstep(.12,.3,abs(dot(q-c,n)))); e=max(e,smoothstep(.35,.7,1.-dot(n,nrm(vUv+o)))); }
+  return e;
+}
+float sat(vec3 c){ float a=max(c.r,max(c.g,c.b)),b=min(c.r,min(c.g,c.b)); return (a-b)/max(a,.001); }
+void main(){
+  vec3 c=texture2D(tColor,vUv).rgb; vec3 w=(uCam*vec4(P(vUv),1.)).xyz; float l=dot(c,vec3(.3,.59,.11)); vec2 px=vUv/uTexel;
+#if ${LOOK === "card" ? 1 : 0}
+  // Tilt shift: only the band the prisoner stands in is sharp, as in a photo of a small model
+  float off=abs(vUv.y-.5),r=smoothstep(.2,.55,off)*7.*uTexel.y/uTexel.y; vec3 s=c; float k=1.;
+  for(int i=0;i<20;i++){ float a=float(i)*2.4,q=sqrt((float(i)+.5)/20.)*r; s+=texture2D(tColor,vUv+vec2(cos(a),sin(a))*q*uTexel).rgb; k++; }
+  c=s/k; vec2 v=vUv-.5; c*=1.1-dot(v,v)*1.1;
+#elif ${LOOK === "ink" ? 1 : 0}
+  float e=edge(1.6),d=distance(w.xz,uHero.xz),keep=smoothstep(.2,.36,sat(c))*smoothstep(.06,.16,max(c.r,c.g))*step(c.b*1.12,max(c.r,c.g));
+  // The world is black. A little light follows you, robots carry the rest
+  float lit=l*1.12*smoothstep(9.5,2.,d);
+  float h1=abs(fract((px.x+px.y)*.085)-.5)*2.,h2=abs(fract((px.x-px.y)*.11)-.5)*2.;
+  float ink=lit>.62?1.:lit>.4?step(.28,h1):lit>.2?step(.62,h1):lit>.09?step(.86,h1):0.;
+  vec3 paper=vec3(.95,.92,.85),night=vec3(.035,.035,.055);
+  vec3 o=mix(night,paper,ink);
+  float bright=smoothstep(.25,.5,lit); o=mix(o,mix(paper*mix(.30,1.,smoothstep(26.,6.,d)),night,bright),e);
+  float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b)); vec3 hot=mix(c/max(hi,.001),(c-lo)/max(hi-lo,.001)*vec3(.96,.8,.7)+vec3(0.,.1,.1),smoothstep(.7,1.1,d)); c=mix(o,hot,keep*(1.-e*.55));
+#else
+  float e=edge(1.1),keep=smoothstep(.5,.65,sat(c))*step(c.b,c.r);
+  vec3 paper=mix(vec3(.04,.15,.40),vec3(.30,.55,.95),l*1.7)*(.94+.1*fxNoise(px*.7));
+  vec3 o=mix(paper,vec3(.93,.97,1.),e*.92); c=mix(o,c*1.15,keep);
+#endif
+  gl_FragColor=vec4(c,1.);
+}`;
+
 const agent = navigator.userAgent;
 export const PHONE = /iPhone|iPad|iPod|Android/i.test(agent);
 export class Pipeline {
@@ -687,6 +725,9 @@ export class Pipeline {
   private mirrorCam = new T.PerspectiveCamera();
   private bloom = new UnrealBloomPass(new T.Vector2(4, 4), 0.3, 0.5, 1.3);
   private output = new OutputPass();
+  private shown!: T.WebGLRenderTarget;
+  private lookQuad = null as FullScreenQuad | null;
+  hero = new T.Vector3();
   private frames = 0;
   private times: number[] = [];
   private strikes = 0;
@@ -698,6 +739,8 @@ export class Pipeline {
     uInvProj: { value: new T.Matrix4() },
     uProj: { value: new T.Matrix4() },
     uTexel: { value: new T.Vector2() },
+    uHero: { value: new T.Vector3() },
+    uCam: { value: new T.Matrix4() },
   };
   private halfQuad = this.quad(HALF_FRAG);
   private mixQuad = this.quad(MIX_FRAG);
@@ -716,7 +759,8 @@ export class Pipeline {
     this.half = new T.WebGLRenderTarget(4, 4, { type, depthBuffer: false });
     this.mixed = new T.WebGLRenderTarget(4, 4, { type, depthBuffer: false });
     this.mirror = new T.WebGLRenderTarget(4, 4, { type });
-    this.output.renderToScreen = true;
+    this.output.renderToScreen = !LOOK;
+    this.shown = new T.WebGLRenderTarget(4, 4, { depthBuffer: false });
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -753,6 +797,7 @@ export class Pipeline {
       hh = Math.ceil(h / 2);
     this.main.setSize(w, h);
     this.mixed.setSize(w, h);
+    this.shown?.setSize(w, h);
     this.half.setSize(hw, hh);
     this.mirror.setSize(hw, hh);
     this.bloom.setSize(hw, hh);
@@ -852,6 +897,16 @@ export class Pipeline {
     if (fx.uBloom.value > 0) {
       this.bloom.strength = 0.3 * fx.uBloom.value;
       this.bloom.render(r, this.main, this.mixed, 0, false);
+    }
+    if (LOOK) {
+      this.output.render(r, this.shown, this.mixed, 0, false);
+      u.tColor.value = this.shown.texture;
+      u.uHero.value.copy(this.hero); u.uCam.value.copy(c.matrixWorld);
+      u.uTexel.value.set(1 / this.main.width, 1 / this.main.height);
+      r.setRenderTarget(null);
+      (this.lookQuad ??= this.quad(LOOK_FRAG)).render(r);
+      u.uTexel.value.set(1 / this.half.width, 1 / this.half.height);
+      return;
     }
     this.output.render(r, this.main, this.mixed, 0, false);
     r.setRenderTarget(null);

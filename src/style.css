@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Lilita+One&family=Nunito:wght@700;800;900&display=swap");
 :root { --ink: #1a1f3d; --panel: #2c325c; --line: #1a1f3d; --text: #ffffff; --soft: #c3ceff; --orange: #ff7a2a; --red: #ff3b4e; --good: #4be08a; --cyan: #58d8ff; --amber: #ffc53d; color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #58b7dc; color: var(--text); font: 800 16px/1.4 Nunito, "Segoe UI", system-ui, sans-serif; user-select: none; }
@@ -57,3 +57,9 @@ kbd { display: inline-block; min-width: 24px; padding: 1px 6px; font: inherit; f
 .snd { margin-top: 18px; padding: 8px 14px; min-height: 40px; border: 4px solid var(--line); border-radius: 9px; background: transparent; color: var(--soft); font-size: 14px; }
 @media (max-width: 1050px) { .foot .tips { display: none; } }
 @media (max-height: 760px) { .panel { padding: 16px 22px; } .panel h1 { font-size: 34px; } .panel h2 { margin: 12px 0 6px; } .routes button { min-height: 34px; padding: 3px 12px; } .go { min-height: 44px; } .panel p { margin: 6px 0 10px; } .keys { gap: 4px 14px; } .snd { margin-top: 10px; padding: 4px 12px; min-height: 32px; } }
+
+/* Style trials */
+[data-look="ink"] { --panel: #0b0b0f; } [data-look="card"] { --panel: #4a3423; } [data-look="blue"] { --panel: #12377e; }
+[data-look="ink"] { --line: #f2ebda; --cyan: #f2ebda; --soft: #cfc8b8; } [data-look="card"] { --line: #e6d3b3; --cyan: #f0cf7a; --soft: #ecd9bb; } [data-look="blue"] { --line: #bcd8ff; }
+[data-look="ink"] #mini { filter: grayscale(1) contrast(1.7) brightness(.8); } [data-look="card"] #mini { filter: sepia(.85) saturate(.9) brightness(.92); } [data-look="blue"] #mini { filter: grayscale(1) contrast(.9) sepia(1) hue-rotate(175deg) saturate(3) brightness(.75); }
+[data-look="ink"] :is(.map,.foot div,.tips), [data-look="blue"] :is(.map,.foot div,.tips) { border-width: 2px; border-radius: 2px; } [data-look="ink"] kbd { background: #26262c; }

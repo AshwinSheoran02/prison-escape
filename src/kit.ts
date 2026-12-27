@@ -5,6 +5,8 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { surfaceMaterial, toonMaterial, type SurfaceName } from "./effects.ts";
 
+import { LOOK, tone } from "./look.ts";
+
 export type Skin = SurfaceName | "glow";
 // These keep their rough, bumpy surface. Everything else is flat cartoon paint.
 const ROUGH = new Set<Skin>(["concrete", "ground", "glow", "glass"]);
@@ -35,7 +37,7 @@ export class Kit {
   private lines: THREE.BufferGeometry[] = [];
   private at = new THREE.Matrix4();
   /** `line` is the width of the dark outline; 0 leaves it out. */
-  constructor(private line = 0.03) {}
+  constructor(private line = 0.03) { if (LOOK) this.line = 0; }
   /** Everything added next is placed here, turned by ry. */
   place(x: number, y: number, z: number, ry = 0) { this.at.makeRotationY(ry).setPosition(x, y, z); return this; }
   add(s: Skin, color: string, geo: THREE.BufferGeometry, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
@@ -50,8 +52,8 @@ export class Kit {
       }
     }
     g.applyMatrix4(spin.makeRotationFromEuler(turn.set(rx, ry, rz)).setPosition(x, y, z)).applyMatrix4(this.at);
-    white.set(color);
-    if (s === "glow") white.multiplyScalar(2.2);
+    white.set(tone(color, s === "glow"));
+    if (s === "glow") white.multiplyScalar(LOOK ? 1 : 2.2);
     const n = g.getAttribute("position").count, a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) white.toArray(a, i * 3);
     g.setAttribute("color", new THREE.BufferAttribute(a, 3));

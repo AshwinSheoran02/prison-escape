@@ -9,6 +9,8 @@ import { LEVEL_COLOR, makeFloor } from "./floor.ts";
 import { WALL, makeScenery } from "./scenery.ts";
 import { makeArm, makeBoat, makeBuoy, makeCamera, makeDonkey, makeDrone, makeGuard, HERO, inmateLook, makePerson, type Gait } from "./actors.ts";
 
+import { LOOK, cast, tone } from "./look.ts";
+
 const TAU = Math.PI * 2, HALF = Math.PI / 2;
 const RED = neon("#ff2a3c", 1), GOLD = neon("#ffd98a", 1), AMBER = neon("#ff9430", 1), WHITE = neon("#dff0ff", 1), ORANGE = neon("#ff6a1c", 1), CYAN = neon("#3fd0ff", 1), GREEN = neon("#4be08a", 1), DUST = neon("#c9b79a", 1);
 
@@ -78,6 +80,16 @@ export function make3d(): View {
   const water = makeWater(); scene.add(water);
   const land = islandGeometry(), n = land.getAttribute("position").count, col = new Float32Array(n * 3), tone = new THREE.Color("#f0d9a0"); for (let i = 0; i < n; i++) tone.toArray(col, i * 3);
   land.setAttribute("color", new THREE.BufferAttribute(col, 3)); const shore = new THREE.Mesh(land, surfaceMaterial("ground")); shore.receiveShadow = true; scene.add(shore);
+  if (LOOK) { water.visible = shore.visible = false; scene.background = null; scene.children.filter((o) => (o as THREE.Mesh).geometry?.type === "SphereGeometry").forEach((o) => (o.visible = false)); r.setClearColor(LOOK === "card" ? "#3a2415" : LOOK === "ink" ? "#000000" : "#1b4a9e"); fill.intensity = LOOK === "ink" ? 0.35 : 0.9; if (LOOK === "ink") { fill.color.set("#fff"); fill.groundColor.set("#fff"); scene.environment = null; } if (LOOK === "card") { fill.color.set("#fff0dc"); fill.groundColor.set("#a07048"); } }
+  if (LOOK === "card") { // The desk it was built on
+    const wood = new Kit(), Y = -0.5;
+    for (let i = 0; i < 9; i++) wood.box("ground", ["#6b3f22", "#74472a", "#633a1f"][i % 3], W / 2, Y - 1.02, -34 + i * 15, 220, 1, 14.9);
+    // Pencil, steel rule, knife and tape left where they were last used
+    wood.place(8, 0, 54, -0.12).add("paint", "#e2ab3c", cyl(0.8, 0.8, 24, 6), 10, 0.3, 0, 0, 0, HALF).add("paint", "#f3ead8", cyl(0.8, 0.12, 2.6, 6), 23.3, 0.3, 0, 0, 0, HALF).add("paint", "#33261c", ball(0.3), 24.5, 0.3, 0).add("paint", "#c8442f", cyl(0.82, 0.82, 1.8, 12), -2.6, 0.3, 0, 0, 0, HALF);
+    wood.place(28.3, 0, 13, 0).add("paint", "#f3ead8", new THREE.TorusGeometry(3.2, 1.1, 12, 40), -11, 0.4, -5, HALF);
+    wood.place(0, 0, 0); scene.add(wood.build());
+  }
+  if (LOOK === "ink") sun.userData.dim = 1;
   const floor = makeFloor(r.capabilities.maxTextureSize), town = makeScenery(); scene.add(floor.group, town.walls, town.furniture, town.outside, town.holo);
   document.fonts?.addEventListener("loadingdone", () => floor.repaint());
 
@@ -108,7 +120,7 @@ export function make3d(): View {
   const buttons = [CONSOLE, BEACON].map((o) => { const m = new THREE.Mesh(ball(0.09, 1, 0.6, 1), new THREE.MeshBasicMaterial()); m.position.set(o.x, 0.87, o.y + 0.1); scene.add(m); return m; });
 
   // ---- The cast ----
-  const hero = makePerson(HERO), ghost = makePerson({ ...HERO, ghost: true }), donkey = makeDonkey();
+  cast.keep = true; const hero = makePerson(HERO); cast.keep = false; const ghost = makePerson({ ...HERO, ghost: true }), donkey = makeDonkey();
   const inmates = INMATES.map((o, i) => { const m = makePerson(inmateLook(i), o.act); m.root.position.set(o.x, 0, o.y); m.root.rotation.y = (-o.dir * Math.PI) / 180; scene.add(m.root); return { ...m, ...o }; });
   donkey.root.position.set(DONKEY.x - 0.6, 0, DONKEY.y - 0.2); donkey.root.rotation.y = -0.45; donkey.root.scale.setScalar(1.08);
   scene.add(hero.root, ghost.root, donkey.root);
@@ -151,7 +163,7 @@ export function make3d(): View {
       glow.right.setFromMatrixColumn(cam.matrixWorld, 0); glow.up.setFromMatrixColumn(cam.matrixWorld, 1);
       pipe.shadowSize(eye.d < 32 ? 46 : 110); pipe.aimSun(aim);
       const loud = sim.alarm > 0 && !f.menu, beat = 0.5 + 0.5 * Math.sin(now * 7);
-      fill.color.lerp(loud ? alarm : calm, Math.min(1, dt * 5)); fill.intensity = loud ? 0.9 + beat * 0.8 : 1.15;
+      if (!LOOK) fill.color.lerp(loud ? alarm : calm, Math.min(1, dt * 5)); if (!LOOK) fill.intensity = loud ? 0.9 + beat * 0.8 : 1.15;
 
       // ---- What can see you ----
       const reach = wide ? (f.menu ? 80 : 999) : 26, near = (x: number, y: number, k = 0) => Math.abs(x - eye.x) < reach + k && Math.abs(y - eye.z) < reach + k, rays = wide ? 7 : 16, off = sim.camsOff > 0;
@@ -221,7 +233,7 @@ export function make3d(): View {
       if (sim.bray > 6.5 && Math.random() < dt * 20) mote(donkey.root.position.x + 1.5, 2, DONKEY.y + 0.4, 1.2, 0.6, 0.6, 0.14, GOLD, 0.9);
       cans.forEach((m, i) => { const c = sim.cans[i]; m.visible = !!c; if (c) { m.position.set(c.x, 0.1 + Math.sin(Math.min(1, c.life / 0.75) * Math.PI) * 1.4, c.y); m.rotation.set(c.life * 14, 0, HALF); } });
       spare.forEach((m, i) => { const p = PICKUPS[i]; m.visible = !sim.taken[i] && near(p.x, p.y); if (m.visible) { m.position.set(p.x, 0.42 + Math.sin(now * 2.5 + i) * 0.06, p.y); m.rotation.set(0.3, now * 1.6, 0); m.scale.setScalar(1.5); glow.hoop(p.x, p.y, 0.5, 0.3, CYAN, 0.9); } });
-      glow.flush(); pipe.render(clock, dt);
+      glow.flush(); if (LOOK) pipe.hero.set(f.player.x, 0, f.player.y); pipe.render(clock, dt);
     },
   };
 }

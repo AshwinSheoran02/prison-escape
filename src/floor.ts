@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { EXIT_AREA, EXITS, H, LABELS, LEVEL, S, W, at, cells, doors, heat, props, zone } from "./map.ts";
 import { surfaceMaterial, type SurfaceName } from "./effects.ts";
 import { isFloor } from "./art.ts";
+import { LOOK, tone } from "./look.ts";
 
 /** Two shades per area, in the order of SECTORS. */
 const BASE: [string, string][] = [
@@ -17,7 +18,36 @@ const SURFACE: SurfaceName[] = ["floorConcrete", "floorConcrete", "floorPlate", 
 const PEN = { x: 23, y: 36, w: 6, h: 4 }, COURT = { x: 34, y: 36, w: 10, h: 6 }, GYM = { x: 23, y: 42, w: 8, h: 4 };
 const within = (r: typeof PEN, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 
+/** The trial looks redraw the ground in their own material. */
+function restyle(g: CanvasRenderingContext2D, K: number) {
+  const hash = (a: number, b: number) => { const s = Math.sin(a * 91.7 + b * 47.3) * 43758.5; return s - Math.floor(s); };
+  g.setTransform(K, 0, 0, K, 0, 0);
+  const BOARD = ["#c2a27c", "#cbb08d", "#b99a78", "#b8a080", "#c4a27a", "#b3aa7c", "#a59a80", "#d6c09c", "#b99a78", "#b8a080"];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isFloor(x, y)) {
+    const s = zone[at(x, y)];
+    g.fillStyle = LOOK === "blue" ? "#17408f" : LOOK === "ink" ? "#b9b4a8" : s === S.YARD && within(PEN, x, y) ? "#d9b04e" : s === S.YARD && within(COURT, x, y) ? "#c8674a" : BOARD[s];
+    g.fillRect(x, y, 1.03, 1.03);
+  }
+  if (LOOK === "blue") { g.strokeStyle = "rgba(160,200,255,.28)"; g.lineWidth = 0.03; for (let i = 0; i <= W; i++) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, H); g.stroke(); } for (let i = 0; i <= H; i++) { g.beginPath(); g.moveTo(0, i); g.lineTo(W, i); g.stroke(); } }
+  if (LOOK === "card") {
+    // The faint ribs of corrugated board, its fibres, and tape over the joins
+    g.fillStyle = "rgba(90,50,15,.075)"; for (let y = 0; y < H; y += 0.25) g.fillRect(0, y, W, 0.11);
+    for (let i = 0; i < 9000; i++) { g.fillStyle = i % 2 ? "rgba(70,35,10,.25)" : "rgba(255,235,200,.3)"; g.fillRect(hash(i, 1) * W, hash(i, 2) * H, 0.05 + hash(i, 3) * 0.12, 0.022); }
+    g.fillStyle = "rgba(242,226,180,.62)"; for (const [x, y, w, h] of [[24, 24.2, 18, 0.9], [32.6, 34, 0.9, 11.5], [2, 24, 19, 0.9], [55, 20, 0.9, 11]]) g.fillRect(x, y, w, h);
+  }
+  const ink = LOOK === "blue" ? "rgba(225,238,255,.95)" : LOOK === "ink" ? "#0c0c10" : "rgba(58,34,18,.88)";
+  g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = ink; g.strokeStyle = ink;
+  const text = (t: string, x: number, y: number, s: number, r = 0) => { g.save(); g.translate(x, y); g.rotate(r); g.font = LOOK === "card" ? `400 ${s * 1.25}px "Permanent Marker", "Lilita One", cursive` : LOOK === "blue" ? `600 ${s * 0.8}px "Courier New", monospace` : `400 ${s * 1.3}px "Lilita One", Impact`; g.fillText(t, 0, 0); g.restore(); };
+  text("CONTROL", 33, 22.6, 0.62, -0.02); text("YARD", 33, 27.3, 0.7, 0.03); text("CANTEEN", 25.4, 26.4, 0.55); text("WORKSHOP", 40.6, 26.4, 0.55, -0.02);
+  text("YARD", 34.5, 43.2, 1.4, -0.03); text("CONTROL", 34, 12.6, 1); text("CANTEEN", 11.5, 25.5, 1.3); text("WORKSHOP", 55, 30.3, 1.1); text("DOCK", 58, 42.6, 1.1); text("PAD", 51.8, 11.8, 0.9); text("SEWER", 11.8, 41.9, 1.1);
+  for (const c of cells) text(String(c.n), c.x + 0.5, c.y === 18 ? 21.5 : 28.5, 0.6, hash(c.n, 1) * 0.3 - 0.15);
+  g.lineWidth = LOOK === "blue" ? 0.07 : 0.11; g.setLineDash(LOOK === "blue" ? [0.4, 0.25] : [0.7, 0.4]); g.beginPath(); g.moveTo(24, 25); g.lineTo(42, 25); g.moveTo(33, 21); g.lineTo(33, 29); g.stroke(); g.setLineDash([]);
+  g.strokeRect(34.4, 36.4, 9.2, 5.2); g.beginPath(); g.arc(39, 39, 1, 0, 7); g.stroke();
+  for (const e of EXITS) { const a = EXIT_AREA[e]; g.fillStyle = tone("#4be08a"); g.fillRect(a.x, a.y, a.w, a.h); }
+}
+
 function paint(g: CanvasRenderingContext2D, K: number) {
+  if (LOOK) return restyle(g, K);
   g.scale(K, K);
   const font = (s: number) => { g.font = `400 ${s}px "Lilita One", Impact, sans-serif`; };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {

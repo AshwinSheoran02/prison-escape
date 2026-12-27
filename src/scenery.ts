@@ -5,6 +5,7 @@ import { coastDistance, poolMaterial } from "./effects.ts";
 import { isFloor, isWall, wallRuns } from "./art.ts";
 import { Chunks, ball, cyl, ring, type Kit } from "./kit.ts";
 import { ACCENT } from "./floor.ts";
+import { LOOK } from "./look.ts";
 
 export const WALL = 1.15;
 const HALF = Math.PI / 2;
@@ -18,6 +19,12 @@ function walls() {
   const c = new Chunks(22, 0.045);
   for (const r of wallRuns()) for (let i = 0; i < Math.max(r.w, r.h); i += 11) {
     const w = r.w > 1 ? Math.min(11, r.w - i) : 1, h = r.w > 1 ? 1 : Math.min(11, r.h - i), x = r.x + (r.w > 1 ? i : 0) + w / 2, z = r.y + (r.w > 1 ? 0 : i) + h / 2;
+    if (LOOK === "card") { // Two sheets of paper with a wave of paper between them
+      const k = c.at(x, z).box("paint", "#b3a084", 0, -0.5, 0, w, WALL + 0.5, h).box("paint", "#665648", 0, WALL, 0, w - 0.1, 0.02, h - 0.1), long = Math.max(w, h), up = h > w ? HALF : 0;
+      k.place(x, 0, z, up); for (const s of [-1, 1]) k.box("paint", "#f7f0e2", 0, WALL, s * 0.46, long, 0.05, 0.08);
+      for (let q = 0; q < long * 2; q++) k.box("paint", "#f7f0e2", -long / 2 + 0.25 + q * 0.5, WALL, 0, 1.0, 0.045, 0.07, q % 2 ? 1.08 : -1.08);
+      continue;
+    }
     c.at(x, z).box("concrete", "#7381c4", 0, -0.5, 0, w, WALL + 0.5, h).box("concrete", "#c3ceff", 0, WALL, 0, w, 0.1, h);
   }
   // One bright band along every wall, in the colour of the room

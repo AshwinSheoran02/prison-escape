@@ -16,6 +16,7 @@ const store = {
 const best = store.get<Partial<Record<Exit, number>>>("best4", {});
 // The flat view is only for filming the training runs: add ?view=2d to the address
 let mode: "3d" | "2d" = new URLSearchParams(location.search).get("view") === "2d" ? "2d" : "3d";
+document.body.dataset.look = new URLSearchParams(location.search).get("look") ?? "";
 let target = store.get<Exit>("target", "gate"), sound = store.get("sound", true);
 if (!EXITS.includes(target)) target = "gate";
 
