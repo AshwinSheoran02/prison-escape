@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prison escape</title>
+<meta name="claude:search" content="A stealth time-trial game: slip out of a cell, past cameras, robot guards, heat floors and drones, and leave a giant futuristic prison as fast as possible. Four ways out, each with a time to beat. Switches between cartoon 3D and flat 2D from above.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+<div class="hud" id="hud" hidden>
+  <div class="clock"><div class="big" id="time">0.00</div><p id="sector"></p><p class="rival" id="rival"></p></div>
+  <div class="map"><canvas id="mini" width="528" height="376"></canvas><ul id="exits"></ul></div>
+  <div class="prompt" id="prompt" hidden><i></i><span></span></div>
+  <div class="alert" id="alert"><p></p><div class="bar"><i></i></div></div>
+  <div class="foot"><div class="cans" id="cans"></div><div>Shift run, C sneak, Space throw, E use, M map, V view, R restart</div></div>
+</div>
+<section class="panel" id="menu">
+  <h1 id="head">Prison escape</h1>
+  <p id="blurb">100 cells, seven sectors, four ways out. Pick a route to race, then break out as fast as you can.</p>
+  <div class="routes" id="routes"></div>
+  <button class="go" id="go">Break out</button>
+  <div class="row"><button id="v3">Cartoon 3D</button><button id="v2">2D from above</button><button id="snd">Sound on</button></div>
+  <p class="note">Times to beat come from a route finder for now. The trained prisoners will replace them.</p>
+</section>
+<dl class="keys" id="keys"><dt>WASD / arrows</dt><dd>Walk. Hold Shift to run (loud), C to sneak (silent)</dd><dt>Space / click</dt><dd>Throw a can. Guards go and look</dd><dt>Hold E</dt><dd>Use a console, call the drone, ask the donkey</dd><dt>Blue doors</dt><dd>Open for robots only. Follow one through</dd><dt>Orange floor</dt><dd>Feels body heat. Sneak across it</dd></dl>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

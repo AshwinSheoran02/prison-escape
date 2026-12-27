@@ -1,0 +1,361 @@
+// The rules of the prison. No drawing and no randomness: the same inputs always
+// give the same escape, so the game, the solver and any later training agree.
+import {
+  BEACON, CAMERAS, CONSOLE, DONKEY, EXIT_AREA, EXITS, H, PATROLS, S, START, T, TOWER, W,
+  at, doors, heat, searchlights, tiles, zone, type Exit,
+} from "./map.ts";
+
+export const DT = 1 / 30;
+export const SPEED = { sneak: 1.7, walk: 3.4, run: 5.1 };
+const PATROL = 2, CHASE = 4.7, DRONE = 6.5;
+export const GUARD_RANGE = 7.5, GUARD_FOV = 1.25;
+export const DRONE_VIEW = 3.2;
+export const RADIUS = 0.32;
+
+export type Input = { mx: number; my: number; run?: boolean; sneak?: boolean; use?: boolean; throwAt?: number | null };
+export type Guard = {
+  x: number; y: number; dir: number; mode: "patrol" | "look" | "chase"; wp: number; wait: number;
+  tx: number; ty: number; route: [number, number][];
+};
+export type Drone = { x: number; y: number; tx: number; ty: number; mode: "home" | "hunt"; hover: number };
+export type Can = { x: number; y: number; vx: number; vy: number; life: number };
+export type Ev = { type: "alarm" | "noise" | "door" | "use" | "caught" | "escaped" | "bray" | "throw" | "step"; x: number; y: number; r?: number };
+
+export const BOAT = { period: 34, from: 16, to: 28 };
+export const TIDE = { period: 24, open: 13 };
+export const CARGO = { wait: 12, stay: 9 };
+const HOLD = { console: 2, beacon: 1.2, donkey: 0.4 };
+
+const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H;
+export const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];
+const fields = new Map<number, Float32Array>();
+/** Walking distance from every tile to one target tile. */
+export function field(tx: number, ty: number): Float32Array {
+  const key = at(tx, ty);
+  const hit = fields.get(key);
+  if (hit) return hit;
+  if (fields.size > 260) fields.delete(fields.keys().next().value!);
+  const d = new Float32Array(W * H).fill(Infinity);
+  // Dial's buckets: straight steps cost 5, diagonals 7.
+  const buckets: number[][] = [[key]];
+  d[key] = 0;
+  for (let c = 0; c < buckets.length; c++) {
+    for (const k of buckets[c] ?? []) {
+      if (d[k] * 5 < c - 0.5) continue;
+      const x = k % W, y = (k / W) | 0;
+      for (let n = 0; n < 8; n++) {
+        const nx = x + DX[n], ny = y + DY[n];
+        if (!inside(nx, ny) || tiles[at(nx, ny)] !== T.FLOOR) continue;
+        if (n > 3 && (tiles[at(nx, y)] !== T.FLOOR || tiles[at(x, ny)] !== T.FLOOR)) continue;
+        const nc = c + (n > 3 ? 7 : 5);
+        if (nc / 5 < d[at(nx, ny)] - 1e-4) { d[at(nx, ny)] = nc / 5; (buckets[nc] ??= []).push(at(nx, ny)); }
+      }
+    }
+  }
+  fields.set(key, d);
+  return d;
+}
+
+export class Sim {
+  t = 0;
+  ticks = 0;
+  status: "playing" | "caught" | "escaped" = "playing";
+  exit: Exit | null = null;
+  by = "";
+  hidden = false; // the solver watches an empty prison
+  p = { x: START.x, y: START.y, dir: 0, speed: 0, sneak: false, run: false };
+  guards: Guard[] = PATROLS.map((r) => ({
+    x: r[0][0] + 0.5, y: r[0][1] + 0.5, dir: 0, mode: "patrol", wp: 1, wait: 0, tx: 0, ty: 0, route: r,
+  }));
+  drones: Drone[] = [0, 1, 2].map((i) => ({ x: 84.5 + i * 2, y: 16.5, tx: 0, ty: 0, mode: "home", hover: 0 }));
+  cans: Can[] = [];
+  ammo = 3;
+  sus = 0;
+  seenBy = "";
+  alarm = 0;
+  alarmSector = 0;
+  alarms = 0;
+  lock = 0;
+  last = { x: 0, y: 0 };
+  camsOff = 0;
+  cargoAt = -1;
+  hold = 0;
+  prompt = "";
+  bray = 0;
+  open = doors.map(() => false);
+  staffTimer = doors.map(() => 0);
+  events: Ev[] = [];
+  private noiseGap = 0;
+
+  boatIn(t = this.t) { const m = t % BOAT.period; return m >= BOAT.from && m < BOAT.to; }
+  tideOpen(t = this.t) { return t % TIDE.period < TIDE.open && !(this.alarm > 0 && this.alarmSector === S.POWER); }
+  cargoIn() { return this.cargoAt >= 0 && this.t >= this.cargoAt && this.t < this.cargoAt + CARGO.stay; }
+  exitReady(e: Exit) { return e === "gate" ? true : e === "boat" ? this.boatIn() : e === "drain" ? this.tideOpen() : this.cargoIn(); }
+
+  doorAt(x: number, y: number) {
+    return doors.findIndex((d) => x >= d.x && x < d.x + d.w && y >= d.y && y < d.y + d.h);
+  }
+  blocked(x: number, y: number) {
+    const i = Math.floor(x), j = Math.floor(y);
+    if (!inside(i, j) || tiles[at(i, j)] !== T.FLOOR) return true;
+    const d = this.doorAt(i, j);
+    return d >= 0 && !this.open[d];
+  }
+  opaque(x: number, y: number) {
+    const i = Math.floor(x), j = Math.floor(y);
+    if (!inside(i, j)) return true;
+    const k = tiles[at(i, j)];
+    if (k === T.SOLID || k === T.TALL) return true;
+    const d = this.doorAt(i, j);
+    return d >= 0 && !this.open[d];
+  }
+  /** How far a straight look travels before something stops it. */
+  ray(x: number, y: number, a: number, max: number) {
+    const c = Math.cos(a) * 0.2, s = Math.sin(a) * 0.2;
+    const n = Math.ceil(max / 0.2);
+    for (let i = 1; i <= n; i++) if (this.opaque(x + c * i, y + s * i)) return Math.max(0, (i - 0.5) * 0.2);
+    return max;
+  }
+  sees(x: number, y: number, dir: number, fov: number, range: number, px: number, py: number) {
+    const dx = px - x, dy = py - y, d = Math.hypot(dx, dy);
+    if (d > range) return false;
+    const a = Math.atan2(dy, dx);
+    return Math.abs(angDiff(a, dir)) <= fov / 2 && this.ray(x, y, a, d) >= d - 0.25;
+  }
+  camDir(i: number, t = this.t) {
+    const c = CAMERAS[i];
+    return c.dir + c.amp * Math.sin((t / c.period) * Math.PI * 2 + i);
+  }
+  towerDir(t = this.t) { return (t / TOWER.period) * Math.PI * 2; }
+
+  noise(x: number, y: number, r: number) {
+    this.events.push({ type: "noise", x, y, r });
+    const f = field(Math.floor(x), Math.floor(y));
+    for (const g of this.guards) {
+      if (g.mode === "chase" || Math.hypot(g.x - x, g.y - y) > r) continue;
+      if (f[at(Math.floor(g.x), Math.floor(g.y))] > r * 2.2) continue;
+      g.mode = "look"; g.tx = Math.floor(x); g.ty = Math.floor(y); g.wait = 2.5;
+    }
+  }
+
+  raise(by: string) {
+    const { x, y } = this.p;
+    this.last = { x, y };
+    if (this.alarm <= 0) {
+      this.alarms++;
+      this.alarmSector = zone[at(Math.floor(x), Math.floor(y))];
+      this.lock = 8;
+      this.events.push({ type: "alarm", x, y });
+      this.drones.slice(0, this.alarms).forEach((d, i) => { d.mode = "hunt"; d.hover = 9; d.tx = x + i; d.ty = y; });
+    }
+    this.alarm = 13;
+    this.by = by;
+  }
+
+  private sendGuards() {
+    const tx = Math.floor(this.last.x), ty = Math.floor(this.last.y);
+    if (tiles[at(tx, ty)] !== T.FLOOR) return;
+    const f = field(tx, ty);
+    const near = this.guards
+      .map((g) => ({ g, d: f[at(Math.floor(g.x), Math.floor(g.y))] }))
+      .filter((o) => o.d < 45).sort((a, b) => a.d - b.d).slice(0, 3);
+    for (const { g } of near) { g.mode = "chase"; g.tx = tx; g.ty = ty; g.wait = 2; }
+  }
+
+  private walk(g: Guard, tx: number, ty: number, speed: number) {
+    const f = field(tx, ty);
+    let step = speed * DT;
+    const cx = Math.floor(g.x), cy = Math.floor(g.y);
+    if (cx === tx && cy === ty && Math.hypot(tx + 0.5 - g.x, ty + 0.5 - g.y) < 0.12) return true;
+    let bx = tx, by = ty;
+    if (cx !== tx || cy !== ty) {
+      let best = Infinity;
+      for (let n = 0; n < 8; n++) {
+        const nx = cx + DX[n], ny = cy + DY[n];
+        if (!inside(nx, ny) || tiles[at(nx, ny)] !== T.FLOOR) continue;
+        if (n > 3 && (tiles[at(nx, cy)] !== T.FLOOR || tiles[at(cx, ny)] !== T.FLOOR)) continue;
+        const v = f[at(nx, ny)] + (n > 3 ? 1.4 : 1);
+        if (v < best - 1e-4) { best = v; bx = nx; by = ny; }
+      }
+      if (best === Infinity) return true;
+    }
+    const dx = bx + 0.5 - g.x, dy = by + 0.5 - g.y, d = Math.hypot(dx, dy);
+    if (d > 1e-3) {
+      step = Math.min(step, d);
+      // Keep the body off the corners: line up on the short axis first.
+      g.x += (dx / d) * step; g.y += (dy / d) * step;
+      const turn = angDiff(Math.atan2(dy, dx), g.dir);
+      g.dir += Math.max(-6 * DT, Math.min(6 * DT, turn));
+    }
+    return false;
+  }
+
+  step(inp: Input) {
+    if (this.status !== "playing") return;
+    this.events = [];
+    this.ticks++;
+    this.t = this.ticks * DT;
+    const p = this.p;
+
+    // Doors
+    doors.forEach((d, i) => {
+      const cx = d.x + d.w / 2, cy = d.y + d.h / 2;
+      let open = true;
+      if (d.kind === "staff") {
+        if (this.guards.some((g) => Math.hypot(g.x - cx, g.y - cy) < 2.3)) this.staffTimer[i] = 2.2;
+        else this.staffTimer[i] = Math.max(0, this.staffTimer[i] - DT);
+        open = this.staffTimer[i] > 0;
+      } else if (d.kind === "tide") open = this.tideOpen();
+      else open = !(this.lock > 0 && (d.sector === this.alarmSector || this.alarmSector === S.CELLS));
+      const inWay = p.x > d.x - RADIUS && p.x < d.x + d.w + RADIUS && p.y > d.y - RADIUS && p.y < d.y + d.h + RADIUS;
+      const robot = this.guards.some((g) => Math.hypot(g.x - cx, g.y - cy) < 1.6);
+      if (!open && ((inWay && this.open[i]) || robot)) open = true;
+      if (open !== this.open[i] && this.ticks > 1) this.events.push({ type: "door", x: cx, y: cy });
+      this.open[i] = open;
+    });
+
+    // The prisoner
+    let len = Math.hypot(inp.mx, inp.my);
+    p.sneak = !!inp.sneak; p.run = !!inp.run && !inp.sneak;
+    const top = p.sneak ? SPEED.sneak : p.run ? SPEED.run : SPEED.walk;
+    p.speed = 0;
+    if (len > 0.05 && !this.hidden) {
+      const k = Math.min(1, len) / len;
+      const vx = inp.mx * k * top * DT, vy = inp.my * k * top * DT;
+      const ox = p.x, oy = p.y;
+      const free = (x: number, y: number) =>
+        !this.blocked(x - RADIUS, y - RADIUS) && !this.blocked(x + RADIUS, y - RADIUS) &&
+        !this.blocked(x - RADIUS, y + RADIUS) && !this.blocked(x + RADIUS, y + RADIUS);
+      if (free(p.x + vx, p.y)) p.x += vx;
+      if (free(p.x, p.y + vy)) p.y += vy;
+      // Slide round corners so doorways don't snag.
+      if (p.x === ox && p.y === oy) {
+        const nud = top * DT * 0.7;
+        if (Math.abs(vx) > Math.abs(vy)) {
+          const c = Math.floor(p.y) + 0.5 - p.y;
+          if (Math.abs(c) > 0.01 && !this.blocked(p.x + Math.sign(vx) * 0.6, Math.floor(p.y) + 0.5)) p.y += Math.sign(c) * Math.min(nud, Math.abs(c));
+        } else {
+          const c = Math.floor(p.x) + 0.5 - p.x;
+          if (Math.abs(c) > 0.01 && !this.blocked(Math.floor(p.x) + 0.5, p.y + Math.sign(vy) * 0.6)) p.x += Math.sign(c) * Math.min(nud, Math.abs(c));
+        }
+      }
+      p.dir = Math.atan2(inp.my, inp.mx);
+      p.speed = Math.hypot(p.x - ox, p.y - oy) / DT;
+    }
+    const sector = zone[at(Math.floor(p.x), Math.floor(p.y))];
+    this.noiseGap -= DT;
+    if (p.speed > 0.5 && !p.sneak && this.noiseGap <= 0) {
+      this.noiseGap = p.run ? 0.28 : 0.42;
+      const r = (p.run ? 6 : 2.4) * (sector === S.FACTORY ? 0.5 : 1);
+      this.noise(p.x, p.y, r);
+      this.events.push({ type: "step", x: p.x, y: p.y });
+    }
+
+    // Throwing a can
+    if (inp.throwAt != null && this.ammo > 0 && !this.hidden) {
+      this.ammo--;
+      this.cans.push({ x: p.x, y: p.y, vx: Math.cos(inp.throwAt) * 12, vy: Math.sin(inp.throwAt) * 12, life: 0.75 });
+      this.events.push({ type: "throw", x: p.x, y: p.y });
+    }
+    for (const c of this.cans) {
+      if (c.life <= 0) continue;
+      const nx = c.x + c.vx * DT, ny = c.y + c.vy * DT;
+      c.life -= DT;
+      if (this.opaque(nx, ny)) c.life = 0;
+      else { c.x = nx; c.y = ny; }
+      if (c.life <= 0) {
+        c.life = 0;
+        if (!this.blocked(c.x, c.y)) this.noise(c.x, c.y, 10);
+      }
+    }
+
+    // Things to use
+    this.camsOff = Math.max(0, this.camsOff - DT);
+    this.bray = Math.max(0, this.bray - DT);
+    const near = (o: { x: number; y: number }, r = 1.9) => Math.hypot(o.x - p.x, o.y - p.y) < r;
+    const use = near(CONSOLE) && this.camsOff <= 0 ? "console"
+      : near(BEACON) && (this.cargoAt < 0 || this.t > this.cargoAt + CARGO.stay) ? "beacon"
+      : near(DONKEY) && this.bray <= 0 ? "donkey" : "";
+    this.prompt = use;
+    if (use && inp.use) {
+      this.hold += DT;
+      if (this.hold >= HOLD[use]) {
+        this.hold = 0;
+        this.events.push({ type: "use", x: p.x, y: p.y });
+        if (use === "console") this.camsOff = 45;
+        if (use === "beacon") this.cargoAt = this.t + CARGO.wait;
+        if (use === "donkey") { this.bray = 8; this.events.push({ type: "bray", ...DONKEY }); this.noise(DONKEY.x, DONKEY.y, 18); }
+      }
+    } else this.hold = 0;
+
+    // Who can see the prisoner?
+    let rate = 0;
+    this.seenBy = "";
+    const spot = (r: number, who: string) => { if (r > rate) { rate = r; this.seenBy = who; } };
+    if (!this.hidden) {
+      if (this.camsOff <= 0) {
+        CAMERAS.forEach((c, i) => {
+          if (Math.abs(c.x - p.x) < c.range && Math.abs(c.y - p.y) < c.range && this.sees(c.x, c.y, this.camDir(i), c.fov, c.range, p.x, p.y)) spot(1, "a camera");
+        });
+        if (sector === S.YARD) for (const l of searchlights(this.t)) if (Math.hypot(l.x - p.x, l.y - p.y) < l.r) spot(1.5, "a searchlight");
+      }
+      if (sector === S.CELLS && this.sees(TOWER.x, TOWER.y, this.towerDir(), TOWER.fov, TOWER.range, p.x, p.y)) spot(2, "the watchtower");
+      if (heat[at(Math.floor(p.x), Math.floor(p.y))] && p.speed > SPEED.sneak + 0.2) spot(2.2, "the heat floor");
+      for (const g of this.guards) {
+        const d = Math.hypot(g.x - p.x, g.y - p.y);
+        if (d > GUARD_RANGE + 2) continue;
+        const saw = this.sees(g.x, g.y, g.dir, GUARD_FOV, GUARD_RANGE + (g.mode === "chase" ? 2 : 0), p.x, p.y);
+        if (saw) {
+          spot(d < 3 ? 4 : 1.7, "a robot guard");
+          if (this.alarm > 0 || this.sus > 0.95) { g.mode = "chase"; g.tx = Math.floor(p.x); g.ty = Math.floor(p.y); g.wait = 2; }
+        }
+        if (d < 0.85 && this.ray(g.x, g.y, Math.atan2(p.y - g.y, p.x - g.x), d) >= d - 0.25) {
+          this.status = "caught"; this.by = "a robot guard"; this.events.push({ type: "caught", x: p.x, y: p.y });
+        }
+      }
+      for (const d of this.drones) if (d.mode === "hunt" && Math.hypot(d.x - p.x, d.y - p.y) < DRONE_VIEW) spot(1.5, "a drone");
+    }
+    this.sus = rate > 0 ? Math.min(1, this.sus + rate * DT) : Math.max(0, this.sus - 0.6 * DT);
+    if (this.sus >= 1 && rate > 0) this.raise(this.seenBy);
+    if (this.alarm > 0) {
+      this.alarm -= DT;
+      if (rate > 0) { this.last = { x: p.x, y: p.y }; this.alarm = Math.max(this.alarm, 8); }
+      if (this.ticks % 10 === 0 && this.alarm > 5) this.sendGuards();
+    }
+    this.lock = Math.max(0, this.lock - DT);
+
+    // Guards
+    for (const g of this.guards) {
+      if (g.mode === "patrol") {
+        if (g.wait > 0) { g.wait -= DT; continue; }
+        const [tx, ty] = g.route[g.wp];
+        if (this.walk(g, tx, ty, PATROL)) { g.wp = (g.wp + 1) % g.route.length; g.wait = 0.8; }
+      } else if (this.walk(g, g.tx, g.ty, g.mode === "chase" ? CHASE : 3)) {
+        g.wait -= DT; g.dir += 2.2 * DT;
+        if (g.wait <= 0) { g.mode = "patrol"; g.wait = 0; }
+      }
+    }
+    for (const d of this.drones) {
+      if (d.mode === "hunt") {
+        if (this.alarm > 0) { d.tx = this.last.x; d.ty = this.last.y; }
+        const dx = d.tx - d.x, dy = d.ty - d.y, l = Math.hypot(dx, dy);
+        if (l > 0.6) { d.x += (dx / l) * DRONE * DT; d.y += (dy / l) * DRONE * DT; }
+        else d.hover -= DT;
+        if (d.hover <= 0) d.mode = "home";
+      } else {
+        const hx = 84.5 + this.drones.indexOf(d) * 2, dx = hx - d.x, dy = 16.5 - d.y, l = Math.hypot(dx, dy);
+        if (l > 0.2) { d.x += (dx / l) * DRONE * DT; d.y += (dy / l) * DRONE * DT; }
+      }
+    }
+
+    // Free?
+    if (this.status === "playing" && !this.hidden) for (const e of EXITS) {
+      const a = EXIT_AREA[e];
+      if (p.x > a.x && p.x < a.x + a.w && p.y > a.y && p.y < a.y + a.h && this.exitReady(e)) {
+        this.status = "escaped"; this.exit = e; this.events.push({ type: "escaped", x: p.x, y: p.y });
+      }
+    }
+  }
+}
