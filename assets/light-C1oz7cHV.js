@@ -4258,12 +4258,13 @@ void main(){
   for(int i=0;i<20;i++){ float a=float(i)*2.4,q=sqrt((float(i)+.5)/20.)*r; s+=texture2D(tColor,vUv+vec2(cos(a),sin(a))*q*uTexel).rgb; k++; }
   c=s/k; vec2 v=vUv-.5; c*=1.1-dot(v,v)*1.1;
 #elif ${+!!e7}
-  vec3 n=nrm(vUv),wn=normalize(mat3(uCam)*n); float e=edge(1.35),heard=0.,wave=0.;
+  vec3 n=nrm(vUv),wn=normalize(mat3(uCam)*n); float e=edge(1.35),heard=0.,line=0.,wave=0.;
   for(int i=0;i<26;i++){
     float R=uReach[i].x,age=uEcho[i].w; if(R<=0.) continue;
     float d=distance(w,uEcho[i].xyz),since=age-d/(R>60.?34.:22.); if(d>R||since<0.) continue;
-    float far=1.-d/R; heard=max(heard,exp(-since*uReach[i].y)*min(1.,far*2.4));
-    wave=max(wave,smoothstep(.05,0.,since)*far);
+    // A fade above 10 marks a quiet sound: it draws outlines and leaves the dark alone
+    float soft=step(10.,uReach[i].y),far=1.-d/R,k=exp(-since*(uReach[i].y-10.*soft))*min(1.,far*2.4); line=max(line,k); heard=max(heard,k*(1.-soft));
+    wave=max(wave,smoothstep(.05,0.,since)*far*(1.-.8*soft));
   }
   float me=length((w-uHero)*vec3(1.,.55,1.)); heard=max(heard,.5*smoothstep(1.9,.3,me));
   // Rain: every drop that lands is a tiny sound of its own
@@ -4273,11 +4274,11 @@ void main(){
   float near=smoothstep(26.,5.,me);
   // Memory: very light lines where he has already heard the shape of things
   vec2 mu=(w.xz-wn.xz*.5)/uMemSize; float mem=texture2D(uMem,mu).r*step(0.,mu.x)*step(mu.x,1.)*step(0.,mu.y)*step(mu.y,1.)*near;
-  float lit=l*1.3*heard,h1=abs(fract((px.x+px.y)*.085)-.5)*2.,h2=abs(fract((px.x-px.y)*.06)-.5)*2.;
+  float lit=l*1.12*heard,h1=abs(fract((px.x+px.y)*.085)-.5)*2.,h2=abs(fract((px.x-px.y)*.06)-.5)*2.;
   float ink=lit>.62?1.:lit>.4?step(.26,h1):lit>.22?step(.6,h1):lit>.08?step(.84,h1):0.;
   vec3 paper=vec3(.95,.92,.85),night=vec3(.018,.018,.03),o=mix(night,paper,ink);
   o+=paper*mem*(.028+.05*step(.88,h2)*smoothstep(.2,.5,l));
-  o=mix(o,mix(paper*clamp(mem*.36+heard*1.3,0.,1.),night,smoothstep(.25,.5,lit)),e);
+  o=mix(o,mix(paper*clamp(mem*.36+max(heard*1.3,line*.8),0.,1.),night,smoothstep(.25,.5,lit)),e);
   o=mix(o,paper,drop*(.10+.5*heard)*near*uRain);
   o=mix(o,paper,wave*.75*step(.5,fract((px.x-px.y)*.05)+wave*.6));
   float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b)),keep=smoothstep(.2,.36,sat(c))*smoothstep(.05,.14,hi)*step(c.b*1.12,max(c.r,c.g));
