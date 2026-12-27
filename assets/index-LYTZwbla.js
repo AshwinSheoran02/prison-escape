@@ -4190,7 +4190,7 @@ void main(){
     ao=mix(1.,clamp(1.-sum/14.*4.2,.15,1.),uAO*smoothstep(260.,120.,-P.z));
   }
   gl_FragColor=vec4(ao);
-}`,d2=navigator.userAgent,f2=/iPhone|iPad|iPod|Android/i.test(d2),p2=class{renderer;scene;camera;sun;hidden;adaptive=!0;scale=Math.min(devicePixelRatio,f2?1.5:1.75);main;half;mixed;mirror;mirrorCam=new ll;bloom=new oy(new V(4,4),.45,.6,1.15);output=new cy;frames=0;times=[];strikes=0;shared={..._y,tDepth:{value:null},tColor:{value:null},tHalf:{value:null},uInvProj:{value:new Ta},uProj:{value:new Ta},uTexel:{value:new V}};halfQuad=this.quad(u2);mixQuad=this.quad(`
+}`,d2=navigator.userAgent,f2=/iPhone|iPad|iPod|Android/i.test(d2),p2=class{renderer;scene;camera;sun;hidden;adaptive=!0;scale=Math.min(devicePixelRatio,f2?1.25:1.5);main;half;mixed;mirror;mirrorCam=new ll;bloom=new oy(new V(4,4),.45,.6,1.15);output=new cy;frames=0;times=[];strikes=0;shared={..._y,tDepth:{value:null},tColor:{value:null},tHalf:{value:null},uInvProj:{value:new Ta},uProj:{value:new Ta},uTexel:{value:new V}};halfQuad=this.quad(u2);mixQuad=this.quad(`
 varying vec2 vUv; uniform sampler2D tColor,tDepth,tHalf; uniform mat4 uInvProj; uniform vec2 uTexel;
 float lin(float z){ vec4 p=uInvProj*vec4(0.,0.,z*2.-1.,1.); return -p.z/p.w; }
 void main(){
