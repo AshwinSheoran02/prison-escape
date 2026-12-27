@@ -3,6 +3,7 @@ import { BEACON, CAMERAS, CONSOLE, DONKEY, EXIT_AREA, H, TOWER, W, doors, props,
 import { DRONE_VIEW, GUARD_FOV, GUARD_RANGE } from "./sim.ts";
 import { C, fan, isWall, paintFloor, wallRuns, type Frame, type Pose, type View } from "./art.ts";
 
+const SHADE: Partial<Record<(typeof props)[number]["kind"], string>> = { reactor: "#38c9a8", pool: "#37b8e8", planter: "#5f9a4a", hay: "#d8b35a", fence: "#5c6478", medbed: "#7cc5cf", scanner: "#7cc5cf", table: "#a4aebd", vending: "#b03a5e", charger: "#a98bff", boiler: "#9a5a38", holo: "#28b6d8", arm: "#e9762c" };
 const K = 30; // pixels per metre in the painted map
 
 function paintStatic() {
@@ -28,10 +29,9 @@ function paintStatic() {
     } else if (p.kind === "rack") { box(x, y + 0.05, w, h - 0.1, "#27304f"); for (let i = 0; i < w * 3; i++) { g.fillStyle = i % 4 ? C.ghost : C.good; g.fillRect(x + 0.15 + i / 3, y + 0.4, 0.13, 0.13); } }
     else if (p.kind === "desk") { box(x, y + 0.1, w, h - 0.2, "#d7def5"); for (let i = 0; i < w; i++) box(x + i + 0.2, y + 0.22, 0.6, 0.28, "#37d0e8", 0.05, 0.05); }
     else if (p.kind === "belt") { box(x, y + 0.1, w, h - 0.2, "#33384f"); g.strokeStyle = C.warn; g.lineWidth = 0.08; for (let i = 0.4; i < w; i += 0.8) { g.beginPath(); g.moveTo(x + i, y + 0.25); g.lineTo(x + i + 0.25, y + 0.5); g.lineTo(x + i, y + 0.75); g.stroke(); } }
-    else if (p.kind === "generator") { box(x, y, w, h, "#e0a92e", 0.4); g.fillStyle = C.ink; for (let i = 0; i < 3; i++) g.fillRect(x + 0.8 + i * 1.3, y + 0.7, 0.7, h - 1.4); }
     else if (p.kind === "container") { box(x, y, w, h, (x + y) % 2 ? "#d9574a" : "#3f8fd0"); g.strokeStyle = "rgba(0,0,0,.25)"; g.lineWidth = 0.07; for (let i = 0.4; i < Math.max(w, h); i += 0.4) { g.beginPath(); if (w > h) { g.moveTo(x + i, y + 0.15); g.lineTo(x + i, y + h - 0.15); } else { g.moveTo(x + 0.15, y + i); g.lineTo(x + w - 0.15, y + i); } g.stroke(); } }
-    else if (p.kind === "bench") box(x + 0.1, y + 0.1, w - 0.2, h - 0.2, "#b98a5a");
     else if (p.kind === "tower") { box(x, y, w, h, "#8794c9", 0.5); box(x + 0.5, y + 0.5, w - 1, h - 1, "#cfd8ff", 1); }
+    else box(x + 0.05, y + 0.05, w - 0.1, h - 0.1, SHADE[p.kind] ?? "#8794b8");
   }
   g.fillStyle = C.wallTop;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isWall(x, y)) g.fillRect(x, y, 1.02, 1.02);

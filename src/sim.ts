@@ -1,16 +1,17 @@
 // The rules of the prison. No drawing and no randomness: the same inputs always
 // give the same escape, so the game, the solver and any later training agree.
 import {
-  BEACON, CAMERAS, CONSOLE, DONKEY, EXIT_AREA, EXITS, H, PATROLS, S, START, T, TOWER, W,
+  BEACON, CAMERAS, CONSOLE, DONKEY, EXIT_AREA, EXITS, H, PATROLS, PICKUPS, S, START, T, TOWER, W,
   at, doors, heat, searchlights, tiles, zone, type Exit,
 } from "./map.ts";
 
 export const DT = 1 / 30;
-export const SPEED = { sneak: 1.7, walk: 3.4, run: 5.1 };
-const PATROL = 2, CHASE = 4.7, DRONE = 6.5;
+export const SPEED = { sneak: 1.5, walk: 3, run: 6 };
+const PATROL = 2, CHASE = 5.2, DRONE = 6.5;
 export const GUARD_RANGE = 7.5, GUARD_FOV = 1.25;
 export const DRONE_VIEW = 3.2;
 export const RADIUS = 0.32;
+export const MAX_CANS = 5;
 
 export type Input = { mx: number; my: number; run?: boolean; sneak?: boolean; use?: boolean; throwAt?: number | null };
 export type Guard = {
@@ -19,7 +20,7 @@ export type Guard = {
 };
 export type Drone = { x: number; y: number; tx: number; ty: number; mode: "home" | "hunt"; hover: number };
 export type Can = { x: number; y: number; vx: number; vy: number; life: number };
-export type Ev = { type: "alarm" | "noise" | "door" | "use" | "caught" | "escaped" | "bray" | "throw" | "step"; x: number; y: number; r?: number };
+export type Ev = { type: "alarm" | "noise" | "door" | "use" | "caught" | "escaped" | "bray" | "throw" | "step" | "pickup"; x: number; y: number; r?: number; run?: boolean };
 
 export const BOAT = { period: 34, from: 16, to: 28 };
 export const TIDE = { period: 24, open: 13 };
@@ -73,6 +74,7 @@ export class Sim {
   cans: Can[] = [];
   ammo = 3;
   sus = 0;
+  taken = PICKUPS.map(() => false);
   seenBy = "";
   alarm = 0;
   alarmSector = 0;
@@ -247,11 +249,16 @@ export class Sim {
     const sector = zone[at(Math.floor(p.x), Math.floor(p.y))];
     this.noiseGap -= DT;
     if (p.speed > 0.5 && !p.sneak && this.noiseGap <= 0) {
-      this.noiseGap = p.run ? 0.28 : 0.42;
-      const r = (p.run ? 6 : 2.4) * (sector === S.FACTORY ? 0.5 : 1);
+      this.noiseGap = p.run ? 0.26 : 0.46;
+      const r = (p.run ? 7 : 2.4) * (sector === S.FACTORY ? 0.5 : 1);
       this.noise(p.x, p.y, r);
-      this.events.push({ type: "step", x: p.x, y: p.y });
+      this.events.push({ type: "step", x: p.x, y: p.y, run: p.run });
     }
+
+    PICKUPS.forEach((o, i) => {
+      if (this.taken[i] || this.ammo >= MAX_CANS || Math.hypot(o.x - p.x, o.y - p.y) > 0.8) return;
+      this.taken[i] = true; this.ammo++; this.events.push({ type: "pickup", x: o.x, y: o.y });
+    });
 
     // Throwing a can
     if (inp.throwAt != null && this.ammo > 0 && !this.hidden) {

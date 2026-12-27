@@ -3,26 +3,37 @@
 <head>
 <meta charset="utf-8">
 <title>Prison escape</title>
-<meta name="claude:search" content="A stealth time-trial game: slip out of a cell, past cameras, robot guards, heat floors and drones, and leave a giant futuristic prison as fast as possible. Four ways out, each with a time to beat. Switches between cartoon 3D and flat 2D from above.">
+<meta name="claude:search" content="A stealth time-trial game: slip out of a cell, past swinging cameras, robot guards, heat floors and drones, and leave a futuristic prison as fast as possible. Four ways out, each with a time to beat.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 </head>
 <body>
 <div class="hud" id="hud" hidden>
   <div class="clock"><div class="big" id="time">0.00</div><p id="sector"></p><p class="rival" id="rival"></p></div>
-  <div class="map"><canvas id="mini" width="528" height="376"></canvas><ul id="exits"></ul></div>
+  <div class="map"><canvas id="mini" width="792" height="564"></canvas><ul id="exits"></ul></div>
   <div class="prompt" id="prompt" hidden><i></i><span></span></div>
   <div class="alert" id="alert"><p></p><div class="bar"><i></i></div></div>
-  <div class="foot"><div class="cans" id="cans"></div><div>Shift run, C sneak, Space throw, E use, M map, V view, R restart</div></div>
+  <div class="foot">
+    <div class="pace" id="pace" data-pace="0"><div><b id="paceName">Still</b><span id="paceNoise">Silent</span></div><div class="steps"><i></i><i></i><i></i></div></div>
+    <div class="cans" id="cans"></div>
+    <div class="tips"><kbd>Shift</kbd> run <kbd>C</kbd> sneak <kbd>Space</kbd> throw <kbd>E</kbd> use <kbd>M</kbd> map <kbd>R</kbd> restart</div>
+  </div>
 </div>
 <section class="panel" id="menu">
   <h1 id="head">Prison escape</h1>
-  <p id="blurb">100 cells, seven sectors, four ways out. Pick a route to race, then break out as fast as you can.</p>
+  <p id="blurb">One hundred cells, ten areas, four ways out. Pick a route, then break out before the time to beat runs out.</p>
   <div class="routes" id="routes"></div>
   <button class="go" id="go">Break out</button>
-  <div class="row"><button id="v3">Cartoon 3D</button><button id="v2">2D from above</button><button id="snd">Sound on</button></div>
-  <p class="note">Times to beat come from a route finder for now. The trained prisoners will replace them.</p>
+  <h2>Controls</h2>
+  <dl class="keys">
+    <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk. The arrow keys work too</dd>
+    <dt><kbd>Shift</kbd></dt><dd>Run. Fast, but guards hear it from far away</dd>
+    <dt><kbd>C</kbd></dt><dd>Sneak. Slow and silent, and safe on heat floors</dd>
+    <dt><kbd>Space</kbd></dt><dd>Throw a can. Or click where it should land</dd>
+    <dt><kbd>E</kbd></dt><dd>Hold to use a console or wake the donkey</dd>
+    <dt><kbd>M</kbd> <kbd>R</kbd> <kbd>Esc</kbd></dt><dd>Full map, restart, menu</dd>
+  </dl>
+  <button class="snd" id="snd">Sound on</button>
 </section>
-<dl class="keys" id="keys"><dt>WASD / arrows</dt><dd>Walk. Hold Shift to run (loud), C to sneak (silent)</dd><dt>Space / click</dt><dd>Throw a can. Guards go and look</dd><dt>Hold E</dt><dd>Use a console, call the drone, ask the donkey</dd><dt>Blue doors</dt><dd>Open for robots only. Follow one through</dd><dt>Orange floor</dt><dd>Feels body heat. Sneak across it</dd></dl>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

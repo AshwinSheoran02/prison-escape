@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { BEACON, CAMERAS, EXIT_AREA, EXITS, H, S, START, T, TOWER, W, at, doors, heat, searchlights, tiles, zone, type Exit } from "../src/map.ts";
 import { DT, GUARD_FOV, GUARD_RANGE, SPEED, Sim } from "../src/sim.ts";
 
-const Q = 3, N = W * H, MAX = 1300; // a plan step is 0.1 s
+const Q = 1, N = W * H, MAX = 3300; // a plan step is one step of the rules
 const seen = new Uint8Array(N * MAX), shut = new Uint8Array(N * MAX), loud = new Uint8Array(N * MAX), hush = new Uint8Array(N * MAX);
 const world = new Sim();
 world.hidden = true;
@@ -22,7 +22,7 @@ for (let q = 0; q < MAX; q++) {
   for (const g of world.guards) {
     mark(seen, q, g.x, g.y, GUARD_RANGE + 0.3, (x, y) => Math.hypot(x - g.x, y - g.y) < 1.4 || world.sees(g.x, g.y, g.dir, GUARD_FOV + 0.15, GUARD_RANGE + 0.3, x, y));
     const f = (r: number) => (x: number, y: number) => Math.hypot(x - g.x, y - g.y) < r * (zone[at(Math.floor(x), Math.floor(y))] === S.FACTORY ? 0.5 : 1) + 0.3;
-    mark(loud, q, g.x, g.y, 6.4, f(6));
+    mark(loud, q, g.x, g.y, 7.4, f(7));
     mark(hush, q, g.x, g.y, 2.8, f(2.4));
   }
   doors.forEach((d, i) => { if (!world.open[i]) for (let y = d.y; y < d.y + d.h; y++) for (let x = d.x; x < d.x + d.w; x++) shut[q * N + at(x, y)] = 1; });
@@ -31,7 +31,7 @@ for (let q = 0; q < MAX; q++) {
 const MOVES: { dx: number; dy: number; q: number; mode: 0 | 1 | 2 | 3 }[] = [{ dx: 0, dy: 0, q: 1, mode: 0 }];
 for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
   const diag = dx && dy;
-  MOVES.push({ dx, dy, q: diag ? 3 : 2, mode: 3 }, { dx, dy, q: diag ? 5 : 3, mode: 2 }, { dx, dy, q: diag ? 9 : 6, mode: 1 });
+  MOVES.push({ dx, dy, q: diag ? 8 : 5, mode: 3 }, { dx, dy, q: diag ? 15 : 10, mode: 2 }, { dx, dy, q: diag ? 29 : 20, mode: 1 });
 }
 type Leg = { q: number; x: number; y: number; mode: number };
 function plan(from: Leg, goal: (k: number, q: number) => boolean): Leg[] | null {
@@ -39,7 +39,7 @@ function plan(from: Leg, goal: (k: number, q: number) => boolean): Leg[] | null 
   const how = new Uint8Array(N * MAX);
   const root = from.q * N + at(from.x, from.y);
   parent[root] = root;
-  for (let q = from.q; q < MAX - 10; q++) for (let k = 0; k < N; k++) {
+  for (let q = from.q; q < MAX - 60; q++) for (let k = 0; k < N; k++) {
     const s = q * N + k;
     if (parent[s] < 0) continue;
     if (goal(k, q)) {
@@ -77,25 +77,25 @@ for (const e of EXITS) {
   if (e === "drone") {
     legs = plan(start, (k, q) => {
       if (Math.hypot((k % W) + 0.5 - BEACON.x, ((k / W) | 0) + 0.5 - BEACON.y) > 1.6) return false;
-      for (let i = 0; i < 15; i++) if (seen[(q + i) * N + k]) return false;
+      for (let i = 0; i < 45; i++) if (seen[(q + i) * N + k]) return false;
       return true;
     });
     if (legs) {
       const l = legs[legs.length - 1];
       useFrom = l.q;
-      const land = (l.q + 14) * 0.1 + 12.2;
-      const rest = plan({ ...l, q: l.q + 15 }, (k, q) => inside(k) && q * 0.1 > land && q * 0.1 < land + 8);
+      const land = (l.q + 40) * DT + 12.2;
+      const rest = plan({ ...l, q: l.q + 45 }, (k, q) => inside(k) && q * DT > land && q * DT < land + 8);
       legs = rest && [...legs, ...rest];
     }
   } else {
     const probe = new Sim();
-    legs = plan(start, (k, q) => inside(k) && (probe.t = (q + 1) * 0.1, probe.exitReady(e)));
+    legs = plan(start, (k, q) => inside(k) && (probe.t = (q + 1) * DT, probe.exitReady(e)));
   }
   if (!legs) { console.log(e, "NO WAY OUT"); continue; }
   // Play it through the real rules.
   const sim = new Sim(), path: number[] = [];
   let i = 0;
-  while (sim.status === "playing" && sim.t < MAX * 0.1) {
+  while (sim.status === "playing" && sim.t < MAX * DT) {
     const q = sim.ticks / Q;
     while (i < legs.length - 1 && legs[i].q <= q) i++;
     const l = legs[i], dx = l.x + 0.5 - sim.p.x, dy = l.y + 0.5 - sim.p.y, d = Math.hypot(dx, dy);
@@ -103,7 +103,7 @@ for (const e of EXITS) {
     const go = d > 0.03 && l.mode > 0;
     const k = go ? Math.min(1, d / top) / d : 0;
     if (sim.ticks % 6 === 0) path.push(+sim.p.x.toFixed(2), +sim.p.y.toFixed(2));
-    sim.step({ mx: dx * k, my: dy * k, run: mode === 3, sneak: mode === 1, use: useFrom >= 0 && q >= useFrom && q < useFrom + 15 });
+    sim.step({ mx: dx * k, my: dy * k, run: mode === 3, sneak: mode === 1, use: useFrom >= 0 && q >= useFrom && q < useFrom + 45 });
   }
   path.push(+sim.p.x.toFixed(2), +sim.p.y.toFixed(2));
   console.log(e, sim.status, sim.t.toFixed(2) + "s", "alarms", sim.alarms, sim.status === "caught" ? sim.by : "");

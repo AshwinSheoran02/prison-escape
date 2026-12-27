@@ -1,369 +1,236 @@
-// The cartoon 3D view: a model prison with the roofs off. Everything is built
-// from a few simple shapes in code, so there are no model files to load.
+// The 3D view: puts the scenery, the people and the light together every frame.
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { BEACON, CAMERAS, CONSOLE, DONKEY, EXIT_AREA, H, TOWER, W, doors, props, searchlights } from "./map.ts";
-import { DRONE_VIEW, GUARD_FOV, GUARD_RANGE } from "./sim.ts";
-import { C, fan, paintFloor, wallRuns, type Frame, type View } from "./art.ts";
+import { BEACON, CAMERAS, CONSOLE, DONKEY, EXIT_AREA, H, PATROLS, PICKUPS, START, T, TOWER, W, at, doors, props, searchlights, tiles } from "./map.ts";
+import { DRONE_VIEW, GUARD_FOV, GUARD_RANGE, MAX_CANS } from "./sim.ts";
+import { C, fan, type Frame, type View } from "./art.ts";
+import { Pipeline, WATER_Y, addSky, beamMaterial, islandGeometry, makeWater, surfaceMaterial } from "./effects.ts";
+import { Kit, ball, cyl, neon } from "./kit.ts";
+import { makeFloor } from "./floor.ts";
+import { WALL, makeScenery } from "./scenery.ts";
+import { makeArm, makeBoat, makeBuoy, makeCamera, makeDonkey, makeDrone, makeGuard, makePrisoner, type Gait } from "./actors.ts";
 
-const WALL = 1.25;
-const steps = new THREE.DataTexture(new Uint8Array([110, 175, 225, 255]), 4, 1, THREE.RedFormat);
-steps.needsUpdate = true;
-const toon = (color: string, extra: Partial<THREE.MeshToonMaterialParameters> = {}) => new THREE.MeshToonMaterial({ color, gradientMap: steps, ...extra });
-const inkMat = new THREE.MeshBasicMaterial({ color: C.ink, side: THREE.BackSide });
+const TAU = Math.PI * 2, HALF = Math.PI / 2;
+const RED = neon("#ff2a3c", 1), GOLD = neon("#ffd98a", 1), AMBER = neon("#ff9430", 1), WHITE = neon("#dff0ff", 1), ORANGE = neon("#ff6a1c", 1), CYAN = neon("#3fd0ff", 1), GREEN = neon("#4be08a", 1), DUST = neon("#c9b79a", 1);
 
-/** Collects coloured shapes and turns them into one mesh plus one dark outline. */
-class Kit {
-  private parts: THREE.BufferGeometry[] = [];
-  private lines: THREE.BufferGeometry[] = [];
-  add(geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number, outline = 0.05, ry = 0) {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    g.deleteAttribute("uv");
-    g.computeBoundingBox();
-    const size = g.boundingBox!.getSize(new THREE.Vector3());
-    if (outline) {
-      const o = g.clone();
-      o.scale(1 + (2 * outline) / size.x, 1 + (2 * outline) / size.y, 1 + (2 * outline) / size.z);
-      o.rotateY(ry); o.translate(x, y, z);
-      this.lines.push(o);
-    }
-    g.rotateY(ry); g.translate(x, y, z);
-    const c = new THREE.Color(color), n = g.getAttribute("position").count, a = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) c.toArray(a, i * 3);
-    g.setAttribute("color", new THREE.BufferAttribute(a, 3));
-    this.parts.push(g);
-    return this;
+/** Everything made of light: beams, rings, sparks. One mesh, refilled each frame. */
+class Light {
+  private max = 60000; n = 0;
+  private pos = new Float32Array(this.max * 3); private tint = new Float32Array(this.max * 4); private band = new Float32Array(this.max);
+  private geo = new THREE.BufferGeometry(); mesh: THREE.Mesh; right = new THREE.Vector3(1, 0, 0); up = new THREE.Vector3(0, 1, 0);
+  constructor() {
+    this.geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); this.geo.setAttribute("tint", new THREE.BufferAttribute(this.tint, 4).setUsage(THREE.DynamicDrawUsage)); this.geo.setAttribute("band", new THREE.BufferAttribute(this.band, 1).setUsage(THREE.DynamicDrawUsage));
+    this.mesh = new THREE.Mesh(this.geo, beamMaterial()); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5;
   }
-  box(color: string, x: number, y: number, z: number, w: number, h: number, d: number, outline = 0.05) {
-    return this.add(new THREE.BoxGeometry(w, h, d), color, x, y + h / 2, z, outline);
+  v(x: number, y: number, z: number, c: THREE.Color, a: number, band = -1) {
+    const i = this.n; if (i >= this.max) return; this.n++;
+    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z; this.tint[i * 4] = c.r; this.tint[i * 4 + 1] = c.g; this.tint[i * 4 + 2] = c.b; this.tint[i * 4 + 3] = a; this.band[i] = band;
   }
-  build(shadow = true) {
-    const out = new THREE.Group();
-    const m = new THREE.Mesh(mergeGeometries(this.parts), toon("#ffffff", { vertexColors: true }));
-    m.castShadow = m.receiveShadow = shadow;
-    out.add(m);
-    if (this.lines.length) out.add(new THREE.Mesh(mergeGeometries(this.lines), inkMat));
-    return out;
+  /** A flat bar on the ground from p to q. */
+  line(px: number, pz: number, qx: number, qz: number, w: number, c: THREE.Color, a: number, b = a, y = 0.05) {
+    const l = Math.hypot(qx - px, qz - pz) || 1, nx = (-(qz - pz) / l) * w * 0.5, nz = ((qx - px) / l) * w * 0.5;
+    this.v(px - nx, y, pz - nz, c, a); this.v(px + nx, y, pz + nz, c, a); this.v(qx + nx, y, qz + nz, c, b); this.v(px - nx, y, pz - nz, c, a); this.v(qx + nx, y, qz + nz, c, b); this.v(qx - nx, y, qz - nz, c, b);
   }
-}
-const ball = (r: number, sx = 1, sy = 1, sz = 1) => { const g = new THREE.SphereGeometry(r, 16, 12); g.scale(sx, sy, sz); return g; };
-const cyl = (a: number, b: number, h: number, n = 14) => new THREE.CylinderGeometry(a, b, h, n);
-
-function buildPrison() {
-  const k = new Kit();
-  for (const r of wallRuns()) {
-    k.box(C.wall, r.x + r.w / 2, 0, r.y + r.h / 2, r.w, WALL, r.h, 0.05);
-    k.box(C.wallTop, r.x + r.w / 2, WALL, r.y + r.h / 2, r.w, 0.09, r.h, 0);
-  }
-  for (const p of props) {
-    const cx = p.x + p.w / 2, cz = p.y + p.h / 2;
-    switch (p.kind) {
-      case "bed": k.box("#8fa2d8", cx, 0.18, cz, 0.82, 0.22, 0.9, 0.04).box("#ffffff", cx, 0.4, cz - 0.25, 0.6, 0.12, 0.26, 0.02); break;
-      case "crate":
-        for (let j = 0; j < p.h; j++) for (let i = 0; i < p.w; i++) {
-          const x = p.x + i + 0.5, z = p.y + j + 0.5, h = 0.9 + ((p.x * 7 + i * 3 + j * 5) % 3) * 0.22;
-          k.box("#c98d4b", x, 0, z, 0.92, h, 0.92).box("#e6b06c", x, h - 0.16, z, 0.98, 0.14, 0.98, 0).box("#e6b06c", x, 0.02, z, 0.98, 0.14, 0.98, 0);
-        }
-        break;
-      case "rack":
-        k.box("#27304f", cx, 0, cz, p.w, 1.35, 0.85);
-        for (let i = 0; i < p.w * 3; i++) k.box(i % 4 ? C.ghost : C.good, p.x + 0.17 + i / 3, 0.5 + (i % 3) * 0.24, cz + 0.44, 0.14, 0.1, 0.02, 0);
-        break;
-      case "desk":
-        k.box("#d7def5", cx, 0, cz, p.w, 0.55, 0.8);
-        for (let i = 0; i < p.w; i++) k.box("#27304f", p.x + i + 0.5, 0.55, cz - 0.1, 0.7, 0.45, 0.1, 0.03).box("#37d0e8", p.x + i + 0.5, 0.6, cz - 0.03, 0.6, 0.34, 0.03, 0);
-        break;
-      case "belt":
-        k.box("#39405e", cx, 0, cz, p.w, 0.45, 0.85).box("#23283c", cx, 0.45, cz, p.w, 0.05, 0.6, 0);
-        for (let i = 1; i < p.w; i += 3) k.box(i % 2 ? "#c98d4b" : "#d9574a", p.x + i, 0.5, cz, 0.55, 0.4, 0.5, 0.03);
-        break;
-      case "generator":
-        k.box("#e0a92e", cx, 0, cz, p.w, 1.1, p.h);
-        for (const s of [-1.4, 0, 1.4]) k.add(cyl(0.5, 0.55, 0.7), "#39405e", cx + s, 1.45, cz);
-        k.box(C.danger, cx, 0.45, cz + p.h / 2 + 0.01, 1.4, 0.3, 0.04, 0);
-        break;
-      case "container": {
-        const c = (p.x + p.y) % 2 ? "#d9574a" : "#3f8fd0";
-        k.box(c, cx, 0, cz, p.w, 1.5, p.h);
-        for (let i = 0.5; i < Math.max(p.w, p.h); i += 0.5) p.w > p.h ? k.box(C.ink, p.x + i, 0.1, p.y + p.h, 0.06, 1.3, 0.03, 0) : k.box(C.ink, p.x + p.w, 0.1, p.y + i, 0.03, 1.3, 0.06, 0);
-        break;
-      }
-      case "bench": k.box("#b98a5a", cx, 0.3, cz, p.w - 0.1, 0.14, p.h - 0.3).box("#39405e", cx, 0, cz, p.w * 0.7, 0.3, Math.max(0.2, p.h * 0.5), 0); break;
-      case "tower":
-        k.box("#7d8ac4", cx, 0, cz, 2.2, 3.2, 2.2, 0.07).add(cyl(1.9, 1.5, 0.5, 8), "#a9b6e8", cx, 3.4, cz, 0.07)
-          .add(cyl(1.4, 1.4, 0.9, 8), "#37d0e8", cx, 4.1, cz, 0.05).add(cyl(0.2, 1.9, 0.7, 8), "#39436a", cx, 4.9, cz, 0.07);
+  hoop(x: number, z: number, r: number, w: number, c: THREE.Color, a: number, y = 0.06, n = 48, from = 0, to = TAU) {
+    if (a <= 0.002) return;
+    for (let i = 0; i < n; i++) {
+      const p = from + ((to - from) * i) / n, q = from + ((to - from) * (i + 1)) / n, r0 = Math.max(0, r - w), cp = Math.cos(p), sp = Math.sin(p), cq = Math.cos(q), sq = Math.sin(q);
+      // Bright outer edge that fades towards the middle
+      this.v(x + cp * r0, y, z + sp * r0, c, 0); this.v(x + cp * r, y, z + sp * r, c, a); this.v(x + cq * r, y, z + sq * r, c, a);
+      this.v(x + cp * r0, y, z + sp * r0, c, 0); this.v(x + cq * r, y, z + sq * r, c, a); this.v(x + cq * r0, y, z + sq * r0, c, 0);
     }
   }
-  // Console and beacon
-  for (const o of [CONSOLE, BEACON]) k.box("#39436a", o.x, 0, o.y, 0.6, 0.7, 0.4);
-  k.box("#8a5a3a", 130.2, -0.3, 38.5, 5, 0.32, 7, 0.05); // the dock
-  return k.build();
-}
-
-function buildPerson(ghost = false) {
-  const g = new THREE.Group();
-  const mat = (c: string) => ghost ? new THREE.MeshBasicMaterial({ color: C.ghost, transparent: true, opacity: 0.42, depthWrite: false }) : toon(c);
-  const part = (geo: THREE.BufferGeometry, c: string, x: number, y: number, z: number, parent: THREE.Object3D = g, line = 1.12) => {
-    const m = new THREE.Mesh(geo, mat(c)); m.position.set(x, y, z); m.castShadow = !ghost; parent.add(m);
-    if (!ghost && line) { const o = new THREE.Mesh(geo, inkMat); o.scale.setScalar(line); m.add(o); }
-    return m;
-  };
-  // Faces +x, like the rules do
-  part(new THREE.CapsuleGeometry(0.27, 0.36, 4, 14), C.prisoner, 0, 0.78, 0);
-  part(cyl(0.285, 0.285, 0.09), "#ffd2a8", 0, 0.86, 0, g, 0);
-  const head = part(ball(0.31), C.skin, 0.02, 1.42, 0);
-  part(ball(0.32, 1, 0.72, 1.02), "#4a2b1a", -0.06, 0.12, 0, head, 0);
-  for (const s of [-1, 1]) {
-    part(ball(0.085), "#ffffff", 0.25, 0.02, s * 0.12, head, 0);
-    part(ball(0.045), C.ink, 0.32, 0.02, s * 0.11, head, 0);
+  /** A soft round puff that always faces the camera. */
+  puff(x: number, y: number, z: number, r: number, c: THREE.Color, a: number) {
+    if (a <= 0.002) return; const R = this.right, U = this.up;
+    for (let i = 0; i < 8; i++) { const p = (i / 8) * TAU, q = ((i + 1) / 8) * TAU, f = (t: number) => { const s = Math.cos(t) * r, u = Math.sin(t) * r; this.v(x + R.x * s + U.x * u, y + R.y * s + U.y * u, z + R.z * s + U.z * u, c, 0); }; this.v(x, y, z, c, a); f(p); f(q); }
   }
-  part(ball(0.06), "#e39a74", 0.31, -0.06, 0, head, 0);
-  const limb = (x: number, y: number, z: number, len: number, r: number, c: string, end: string) => {
-    const p = new THREE.Group(); p.position.set(x, y, z); g.add(p);
-    part(new THREE.CapsuleGeometry(r, len, 3, 8), c, 0, -len / 2, 0, p);
-    part(ball(r * 1.35, 1.3, 0.8, 1), end, 0.03, -len - r * 0.4, 0, p);
-    return p;
-  };
-  const legs = [limb(0, 0.52, 0.14, 0.3, 0.1, "#d95f0e", "#26304f"), limb(0, 0.52, -0.14, 0.3, 0.1, "#d95f0e", "#26304f")];
-  const arms = [limb(0, 1.02, 0.33, 0.3, 0.08, C.prisoner, C.skin), limb(0, 1.02, -0.33, 0.3, 0.08, C.prisoner, C.skin)];
-  return {
-    g,
-    pose(phase: number, amt: number, crouch: boolean) {
-      const s = Math.sin(phase) * amt;
-      legs[0].rotation.z = s; legs[1].rotation.z = -s; arms[0].rotation.z = -s; arms[1].rotation.z = s;
-      g.position.y = Math.abs(Math.cos(phase)) * 0.07 * amt;
-      g.scale.y = crouch ? 0.8 : 1; g.rotation.z = crouch ? -0.12 : -0.08 * amt;
-    },
-  };
-}
-
-function buildRobot() {
-  const g = new Kit()
-    .add(cyl(0.3, 0.3, 0.26, 18).rotateX(Math.PI / 2), "#26304f", 0, 0.3, 0, 0.05)
-    .add(cyl(0.12, 0.12, 0.3, 10).rotateX(Math.PI / 2), C.warn, 0, 0.3, 0, 0)
-    .add(new THREE.CapsuleGeometry(0.36, 0.42, 5, 16), C.robot, 0, 0.98, 0, 0.05)
-    .add(cyl(0.37, 0.37, 0.1, 16), "#4a68d8", 0, 0.86, 0, 0)
-    .add(ball(0.34, 1, 0.82, 1), C.robot, 0, 1.62, 0, 0.05)
-    .add(ball(0.27, 0.6, 0.55, 1.05), C.ink, 0.2, 1.62, 0, 0)
-    .add(cyl(0.02, 0.02, 0.26, 6), C.ink, 0, 2.0, 0, 0)
-    .add(new THREE.CapsuleGeometry(0.09, 0.4, 3, 8), "#c5cff5", 0.05, 0.95, 0.46, 0.04)
-    .add(new THREE.CapsuleGeometry(0.09, 0.4, 3, 8), "#c5cff5", 0.05, 0.95, -0.46, 0.04)
-    .build();
-  const eye = new THREE.Mesh(ball(0.1, 0.5, 0.6, 2.1), new THREE.MeshBasicMaterial({ color: C.warn }));
-  eye.position.set(0.35, 1.63, 0);
-  const lamp = new THREE.Mesh(ball(0.07), eye.material); lamp.position.y = 2.15;
-  g.add(eye, lamp);
-  return { g, eye: eye.material as THREE.MeshBasicMaterial };
-}
-
-function buildDrone(color: string) {
-  const k = new Kit().add(ball(0.36, 1, 0.55, 1), color, 0, 0, 0, 0.05).add(ball(0.14), C.danger, 0.28, -0.05, 0, 0);
-  for (const a of [-1, 1]) for (const b of [-1, 1]) k.add(new THREE.BoxGeometry(0.7, 0.07, 0.09), "#39436a", a * 0.35, 0.05, b * 0.35, 0.02, (-a * b * Math.PI) / 4);
-  const g = k.build(), rotors: THREE.Mesh[] = [];
-  for (const a of [-1, 1]) for (const b of [-1, 1]) {
-    const r = new THREE.Mesh(new THREE.CircleGeometry(0.34, 16), new THREE.MeshBasicMaterial({ color: "#dfe8ff", transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
-    r.rotation.x = -Math.PI / 2; r.position.set(a * 0.6, 0.16, b * 0.6); g.add(r); rotors.push(r);
+  /** Light leaving a lens and landing on the ground: a solid beam, its footprint and a bright rim. */
+  beam(x: number, y: number, z: number, footX: number, footZ: number, pts: number[], c: THREE.Color, k: number) {
+    const n = pts.length / 2, G = 0.045, far = (i: number) => Math.hypot(pts[i * 2] - x, pts[i * 2 + 1] - z);
+    for (let i = 0; i < n - 1; i++) {
+      const ax = pts[i * 2], az = pts[i * 2 + 1], bx = pts[i * 2 + 2], bz = pts[i * 2 + 3], fa = far(i), fb = far(i + 1);
+      this.v(x, y, z, c, 0.5 * k, 0); this.v(ax, G, az, c, 0.05 * k, fa); this.v(bx, G, bz, c, 0.05 * k, fb);
+      this.v(footX, G, footZ, c, 0.12 * k, 0); this.v(ax, G, az, c, 0.3 * k, fa); this.v(bx, G, bz, c, 0.3 * k, fb);
+      this.line(ax, az, bx, bz, 0.09, c, 1.5 * k);
+    }
+    for (const i of [0, n - 1]) {
+      const ax = pts[i * 2], az = pts[i * 2 + 1];
+      this.v(x, y, z, c, 0.55 * k, 0); this.v(footX, G, footZ, c, 0.1 * k, y); this.v(ax, G, az, c, 0.1 * k, far(i));
+      this.line(footX, footZ, ax, az, 0.07, c, 0.3 * k, 1.5 * k);
+    }
+    this.puff(x, y, z, 0.42, c, 1.1 * k);
   }
-  return g;
-}
-
-function buildDonkey() {
-  const k = new Kit(), grey = "#8b8794", dark = "#4b4754";
-  k.add(ball(0.55, 1.5, 0.95, 0.9), grey, 0, 1.05, 0, 0.05);
-  for (const x of [-0.5, 0.5]) for (const z of [-0.24, 0.24]) k.add(cyl(0.11, 0.1, 0.7, 8), grey, x, 0.42, z, 0.04).add(cyl(0.12, 0.13, 0.16, 8), dark, x, 0.08, z, 0.03);
-  const neck = cyl(0.2, 0.28, 0.75, 10).rotateZ(-0.6);
-  k.add(neck, grey, 0.85, 1.5, 0, 0.04).add(ball(0.3, 1.35, 0.95, 0.9), grey, 1.2, 1.88, 0, 0.05).add(ball(0.23, 1.15, 0.9, 1), "#e6dfd8", 1.58, 1.76, 0, 0.04);
-  for (const z of [-0.17, 0.17]) k.add(ball(0.1), "#ffffff", 1.36, 2.06, z, 0.02).add(ball(0.05), C.ink, 1.45, 2.07, z, 0).add(ball(0.1, 0.6, 2.9, 0.8), grey, 1.0, 2.35, z * 1.5, 0.04);
-  k.add(cyl(0.5, 0.5, 0.06, 18), "#e8c56a", 1.12, 2.2, 0, 0.03).add(cyl(0.24, 0.29, 0.24, 14), "#d8a84a", 1.12, 2.33, 0, 0.03);
-  k.add(cyl(0.05, 0.08, 0.6, 6).rotateZ(-0.4), dark, -0.92, 0.95, 0, 0.03);
-  return k.build();
+  spot(x: number, y: number, z: number, gx: number, gz: number, r: number, c: THREE.Color, k: number) {
+    const pts: number[] = []; for (let i = 0; i <= 28; i++) { const a = (i / 28) * TAU; pts.push(gx + Math.cos(a) * r, gz + Math.sin(a) * r); }
+    for (let i = 0; i < 28; i++) { const [ax, az, bx, bz] = pts.slice(i * 2, i * 2 + 4); this.v(x, y, z, c, 0.22 * k, 0); this.v(ax, 0.05, az, c, 0.05 * k, 6); this.v(bx, 0.05, bz, c, 0.05 * k, 6); this.v(gx, 0.05, gz, c, 0.42 * k); this.v(ax, 0.05, az, c, 0.2 * k); this.v(bx, 0.05, bz, c, 0.2 * k); this.line(ax, az, bx, bz, 0.1, c, 1.2 * k); }
+  }
+  flush() { this.geo.setDrawRange(0, this.n); for (const k of ["position", "tint", "band"]) { const a = this.geo.attributes[k] as THREE.BufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; } this.n = 0; }
 }
 
 export function make3d(): View {
   const el = document.createElement("canvas");
-  const r = new THREE.WebGLRenderer({ canvas: el, antialias: true, powerPreference: "high-performance" });
-  r.shadowMap.enabled = true;
-  r.shadowMap.type = THREE.PCFShadowMap;
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(C.sea);
-  const cam = new THREE.PerspectiveCamera(34, 1, 1, 400);
-  scene.add(new THREE.HemisphereLight("#cfdcff", "#5a4a78", 2.1));
-  const sun = new THREE.DirectionalLight("#fff0d6", 2.3);
-  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
-  scene.add(sun, sun.target);
+  const r = new THREE.WebGLRenderer({ canvas: el, powerPreference: "high-performance" });
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(34, 1, 2, 700);
+  addSky(scene, r);
+  const fill = new THREE.HemisphereLight("#8fa8ff", "#3a2a3c", 0.75); scene.add(fill);
+  const sun = new THREE.DirectionalLight(); scene.add(sun, sun.target);
 
-  // Sea, rock and the painted floor
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.MeshBasicMaterial({ color: C.sea }));
-  sea.rotation.x = -Math.PI / 2; sea.position.set(W / 2, -2.4, H / 2); scene.add(sea);
-  const foam = new THREE.InstancedMesh(new THREE.BoxGeometry(3.4, 0.05, 0.22), new THREE.MeshBasicMaterial({ color: "#2f79a8" }), 160);
-  scene.add(foam);
-  const rock = new Kit().box("#39436a", W / 2 - 1, -2.6, H / 2 - 0.5, W - 5, 2.55, H - 4, 0.2);
-  for (let i = 0; i < 90; i++) {
-    const a = (i / 90) * Math.PI * 2, x = W / 2 - 1 + Math.cos(a) * (W / 2 - 1), z = H / 2 + Math.sin(a) * (H / 2 - 1);
-    const px = Math.max(1, Math.min(W - 4, W / 2 + (x - W / 2) * 1.35)), pz = Math.max(1, Math.min(H - 2, H / 2 + (z - H / 2) * 1.35));
-    if (pz > 33 && pz < 44 && px > 120) continue;
-    rock.add(new THREE.DodecahedronGeometry(1.4 + (i % 4) * 0.45), i % 2 ? "#4a5580" : "#39436a", px, -1.7, pz, 0.08, i);
-  }
-  const rocks = rock.build(); scene.add(rocks);
-  const K = 24, cv = document.createElement("canvas"); cv.width = W * K; cv.height = H * K;
-  paintFloor(cv.getContext("2d")!, K);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, H), toon("#ffffff", { map: tex, transparent: true }));
-  floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, 0.01, H / 2); floor.receiveShadow = true; scene.add(floor);
-  scene.add(buildPrison());
+  const water = makeWater(); scene.add(water);
+  const land = islandGeometry(), n = land.getAttribute("position").count, col = new Float32Array(n * 3), tone = new THREE.Color("#5b5a5e"); for (let i = 0; i < n; i++) tone.toArray(col, i * 3);
+  land.setAttribute("color", new THREE.BufferAttribute(col, 3)); const shore = new THREE.Mesh(land, surfaceMaterial("ground")); shore.receiveShadow = true; scene.add(shore);
+  const floor = makeFloor(r.capabilities.maxTextureSize), town = makeScenery(); scene.add(floor.group, town.walls, town.furniture, town.outside, town.holo);
+  document.fonts?.ready.then(() => floor.repaint());
 
-  // Doors
+  // ---- Fittings that move ----
   const doorMeshes = doors.map((d) => {
-    const c = d.kind === "staff" ? "#37d0e8" : d.kind === "tide" ? C.good : C.warn, wide = d.w > d.h;
-    const pair = [0, 1].map(() => {
-      const m = new Kit().box(c, 0, 0, 0, wide ? d.w / 2 : 0.24, WALL * 0.95, wide ? 0.24 : d.h / 2, 0.04).build();
-      scene.add(m); return m;
-    });
-    return { d, wide, pair, open: 0 };
+    const c = d.kind === "staff" ? "#28d8ff" : d.kind === "tide" ? "#4be08a" : "#ffb02e", wide = d.w > d.h, len = (wide ? d.w : d.h) / 2, ry = wide ? 0 : HALF;
+    const pair = [0, 1].map((s) => { const k = new Kit().place(0, 0, 0, ry).block("metal", "#566176", 0, 0, 0, len - 0.02, WALL * 0.98, 0.2, 0.03).box("metal", "#2a2f3a", 0, 0.3, 0, len * 0.72, 0.62, 0.23).box("glow", c, 0, 1.08, 0, len * 0.8, 0.06, 0.225).box("glow", c, (s ? -1 : 1) * (len / 2 - 0.05), 0.12, 0, 0.03, 0.9, 0.225); for (let i = 0; i < 4; i++) k.box("metal", "#8b95a6", 0, 0.36 + i * 0.13, 0, len * 0.6, 0.04, 0.245); const m = k.build(); scene.add(m); return m; });
+    const lamp = new THREE.MeshBasicMaterial(), post = new Kit().place(d.x + d.w / 2, 0, d.y + d.h / 2, ry);
+    for (const s of [-1, 1]) post.block("metal", "#39414f", s * (len + 0.02), 0, 0, 0.16, WALL + 0.22, 0.5, 0.04);
+    scene.add(post.build());
+    for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.3), lamp); m.position.set(d.x + d.w / 2 + (wide ? s * (len + 0.02) : 0), WALL + 0.26, d.y + d.h / 2 + (wide ? 0 : s * (len + 0.02))); scene.add(m); }
+    return { d, wide, pair, lamp, open: 0 };
   });
+  // Cameras hang off a bracket on the nearest wall
   const cams = CAMERAS.map((c) => {
-    const g = new Kit().box("#eef2ff", 0, -0.14, 0, 0.6, 0.28, 0.32, 0.04).build(); g.position.set(c.x, 1.75, c.y);
-    const eye = new THREE.Mesh(ball(0.1), new THREE.MeshBasicMaterial({ color: C.danger })); eye.position.x = 0.32; g.add(eye); scene.add(g);
-    return { g, eye: eye.material as THREE.MeshBasicMaterial };
+    const o = makeCamera(), tx = Math.floor(c.x), ty = Math.floor(c.y), HIGH = 2.35; let best = 9, bx = c.x, bz = c.y;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) for (const s of [1, 2]) { const x = tx + dx * s, y = ty + dy * s; if (x < 0 || y < 0 || x >= W || y >= H || tiles[at(x, y)] !== T.SOLID) continue; const px = dx ? x + 0.5 - dx * 0.25 : c.x, pz = dy ? y + 0.5 - dy * 0.25 : c.y, q = Math.hypot(px - c.x, pz - c.y); if (q < best) { best = q; bx = px; bz = pz; } }
+    const onWall = best < 9, k = new Kit();
+    if (onWall) k.block("metal", "#39414f", bx, WALL, bz, 0.34, 0.14, 0.34, 0.03).bar("metal", "#8b95a6", [bx, WALL, bz], [bx, HIGH - 0.05, bz], 0.06, 12).bar("metal", "#8b95a6", [bx, HIGH - 0.1, bz], [c.x, HIGH - 0.18, c.y], 0.045, 10).bar("metal", "#566176", [bx, WALL + 0.45, bz], [(bx + c.x) / 2, HIGH - 0.15, (bz + c.y) / 2], 0.028, 8);
+    else k.block("metal", "#39414f", c.x, 0, c.y, 0.42, 0.12, 0.42, 0.04).bar("metal", "#8b95a6", [c.x, 0, c.y], [c.x, HIGH - 0.18, c.y], 0.06, 12).box("paint", "#e9a92c", c.x, 0.5, c.y, 0.14, 0.2, 0.14);
+    scene.add(k.build()); o.root.position.set(c.x, HIGH, c.y); scene.add(o.root); return { ...o, y: HIGH };
   });
+  const lampHead = new THREE.Group(); lampHead.add(...new Kit().add("metal", "#20242d", cyl(0.3, 0.36, 0.5, 18), 0.15, 0, 0, 0, 0, -HALF).add("glow", "#fff0c8", cyl(0.3, 0.3, 0.03, 20), 0.42, 0, 0, 0, 0, HALF).build().children); lampHead.position.set(TOWER.x, 4.95, TOWER.y); scene.add(lampHead);
+  const radars = props.filter((p) => p.kind === "radar").map((p) => { const g = new THREE.Group(); g.add(...new Kit().add("metal", "#cfd6e2", new THREE.SphereGeometry(1.2, 24, 8, 0, TAU, 0, 0.85).scale(1, 0.55, 1), -0.35, 0.35, 0, 0, 0, -1.15).bar("metal", "#8b95a6", [0, 0.2, 0], [0.75, 0.55, 0], 0.03).add("glow", "#ff4b5e", ball(0.07), 0.78, 0.56, 0).block("metal", "#4d5668", -0.1, -0.2, 0, 0.4, 0.4, 0.4, 0.05).build().children); g.position.set(p.x + 1.5, 1.6, p.y + 1.5); scene.add(g); return g; });
+  const arms = props.filter((p) => p.kind === "arm").map((p, i) => { const a = makeArm(); a.root.position.set(p.x + 0.5, 0, p.y + 0.5); scene.add(a.root); const up = props.some((b) => b.kind === "belt" && b.y === p.y - 1 && p.x >= b.x && p.x < b.x + b.w); return { a, side: up ? HALF : -HALF, i }; });
+  // Robot heads ride along the belts
+  const belts = props.filter((p) => p.kind === "belt"), per = 8, partKit = new Kit().block("paint", "#dfe5ee", 0, 0, 0, 0.36, 0.22, 0.32, 0.08).block("metal", "#20242d", 0, -0.02, 0, 0.42, 0.06, 0.38, 0.02).box("glow", "#ff9a3c", 0, 0.1, 0.162, 0.24, 0.035, 0.01).build();
+  const heads = (partKit.children as THREE.Mesh[]).map((m) => { const i = new THREE.InstancedMesh(m.geometry, m.material, belts.length * per); i.castShadow = m.castShadow; i.frustumCulled = false; scene.add(i); return i; });
+  const buttons = [CONSOLE, BEACON].map((o) => { const m = new THREE.Mesh(ball(0.09, 1, 0.6, 1), new THREE.MeshBasicMaterial()); m.position.set(o.x, 0.87, o.y + 0.1); scene.add(m); return m; });
 
-  // Sight: one mesh, refilled each frame with whatever is near
-  const MAXV = 6000, posA = new Float32Array(MAXV * 3), colA = new Float32Array(MAXV * 4);
-  const sight = new THREE.BufferGeometry();
-  sight.setAttribute("position", new THREE.BufferAttribute(posA, 3).setUsage(THREE.DynamicDrawUsage));
-  sight.setAttribute("color", new THREE.BufferAttribute(colA, 4).setUsage(THREE.DynamicDrawUsage));
-  const sightMesh = new THREE.Mesh(sight, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-  sightMesh.frustumCulled = false; sightMesh.renderOrder = 2; scene.add(sightMesh);
-  const tint = new THREE.Color();
-  let n = 0;
-  const vert = (x: number, z: number, a: number) => { posA.set([x, 0.06, z], n * 3); colA.set([tint.r, tint.g, tint.b, a], n * 4); n++; };
-  const putFan = (pts: number[], x: number, y: number, c: string, a: number) => {
-    if (n + pts.length * 1.5 > MAXV) return;
-    tint.set(c);
-    for (let i = 0; i + 3 < pts.length; i += 2) { vert(x, y, a * 1.5); vert(pts[i], pts[i + 1], a * 0.75); vert(pts[i + 2], pts[i + 3], a * 0.75); }
-  };
-  const putDisc = (x: number, y: number, rad: number, c: string, a: number, inner = 0) => {
-    if (n + 144 > MAXV) return;
-    tint.set(c);
-    for (let i = 0; i < 24; i++) {
-      const p = (i / 24) * Math.PI * 2, q = ((i + 1) / 24) * Math.PI * 2;
-      const X = (t: number, k: number) => x + Math.cos(t) * k, Y = (t: number, k: number) => y + Math.sin(t) * k;
-      vert(X(p, inner), Y(p, inner), a); vert(X(p, rad), Y(p, rad), a); vert(X(q, rad), Y(q, rad), a);
-      if (inner) { vert(X(p, inner), Y(p, inner), a); vert(X(q, rad), Y(q, rad), a); vert(X(q, inner), Y(q, inner), a); }
-    }
-  };
+  // ---- The cast ----
+  const hero = makePrisoner(String(START.n).padStart(3, "0")), ghost = makePrisoner("AI", true), donkey = makeDonkey();
+  donkey.root.position.set(DONKEY.x - 0.5, 0, DONKEY.y); donkey.root.rotation.y = -0.5; donkey.root.scale.setScalar(1.08);
+  scene.add(hero.root, ghost.root, donkey.root);
+  const guards = PATROLS.map((_, i) => { const g = makeGuard(i); scene.add(g.root); return { ...g, x: 0, z: 0 }; });
+  const drones = [0, 1, 2].map(() => { const d = makeDrone(); scene.add(d.root); return { ...d, y: 0.3 }; });
+  const cargo = makeDrone(true); cargo.root.scale.setScalar(3.4); scene.add(cargo.root);
+  const boat = makeBoat(); boat.position.set(144, 0, 38.5); scene.add(boat);
+  const buoys = [[134, 30], [136, 47], [-5, 70], [36, 98], [50, 99], [70, 97]].map(([x, z]) => { const b = makeBuoy(); b.position.set(x, 0, z); scene.add(b); return b; });
+  const canKit = () => { const g = new Kit().add("paint", "#e8443a", cyl(0.08, 0.08, 0.22, 16)).add("metal", "#cfd6e2", cyl(0.07, 0.08, 0.025, 16), 0, 0.12, 0).add("metal", "#cfd6e2", cyl(0.08, 0.07, 0.025, 16), 0, -0.12, 0).add("paint", "#f4f1ea", cyl(0.082, 0.082, 0.06, 16), 0, 0.01, 0).build(); scene.add(g); return g; };
+  const cans = Array.from({ length: MAX_CANS }, canKit), spare = PICKUPS.map(canKit);
+  const marks = Array.from({ length: 6 }, () => { const c = document.createElement("canvas"); c.width = c.height = 64; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); s.scale.setScalar(0.95); s.visible = false; scene.add(s); return { s, c, text: "" }; });
 
-  const hero = buildPerson(), ghost = buildPerson(true), donkey = buildDonkey();
-  donkey.position.set(DONKEY.x - 0.4, 0, DONKEY.y);
-  scene.add(hero.g, ghost.g, donkey);
-  const robots = Array.from({ length: 17 }, () => { const b = buildRobot(); scene.add(b.g); return b; });
-  const drones = [0, 1, 2].map(() => { const d = buildDrone("#8fa2d8"); scene.add(d); return d; });
-  const cargo = buildDrone(C.good); cargo.scale.setScalar(2.8); scene.add(cargo);
-  const boat = new Kit().box("#d9574a", 0, 0, 0, 3, 1.1, 6.4, 0.08).box("#ffffff", 0, 1.1, -1.2, 2, 1.3, 2.2, 0.06).box("#37d0e8", 0, 1.7, -0.08, 1.6, 0.5, 0.05, 0).box("#c98d4b", 0, 1.1, 1.7, 1.6, 0.8, 1.6).build();
-  scene.add(boat);
-  const buttons = [CONSOLE, BEACON].map((o) => { const m = new THREE.Mesh(ball(0.24, 1, 0.6, 1), new THREE.MeshBasicMaterial({ color: C.warn })); m.position.set(o.x, 0.78, o.y); scene.add(m); return m; });
-  const cans = [0, 1, 2].map(() => { const m = new THREE.Mesh(cyl(0.1, 0.1, 0.24, 10), toon("#ff5a5f")); m.castShadow = true; scene.add(m); return m; });
-  const marks = Array.from({ length: 6 }, () => {
-    const c = document.createElement("canvas"); c.width = c.height = 64;
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); s.scale.setScalar(1.1); s.visible = false; scene.add(s);
-    return { s, c, text: "" };
-  });
+  const glow = new Light(); scene.add(glow.mesh);
+  // Left out of the reflection: things that never reach the water
+  const pipe = new Pipeline(r, scene, cam, sun, [water, glow.mesh, floor.group, town.furniture, town.holo, hero.root, ghost.root, donkey.root, ...guards.map((g) => g.root), ...heads, ...arms.map((a) => a.a.root)]);
+  if (navigator.webdriver) pipe.adaptive = false;
 
-  const eye = { x: W / 2, z: H / 2, d: 150, tilt: 1.05 };
-  const m4 = new THREE.Matrix4(), hit = new THREE.Vector3(), rayc = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  let w = 1, h = 1, stride = 0, wasWide = true;
-  const alarmBg = new THREE.Color("#5c1230"), seaBg = new THREE.Color(C.sea);
+  const prints: { x: number; z: number; dir: number; age: number; c: THREE.Color }[] = [], motes: { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; r: number; c: THREE.Color; a: number }[] = [];
+  const mote = (x: number, y: number, z: number, v: number, vy: number, life: number, size: number, c: THREE.Color, a: number) => { const t = Math.random() * TAU; if (motes.length < 260) motes.push({ x, y, z, vx: Math.cos(t) * v, vy, vz: Math.sin(t) * v, age: 0, life, r: size, c, a }); };
+  const eye = { x: W / 2, z: H / 2, d: 150, tilt: 1.05 }, aim = new THREE.Vector3(), hit = new THREE.Vector3(), rayc = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), m4 = new THREE.Matrix4(), tip = new THREE.Vector3();
+  let w = 1, h = 1, wasWide = true, half = 0, clock = 0, lastPhase = 0;
+  const calm = new THREE.Color("#8fa8ff"), alarm = new THREE.Color("#ff3048"), heard = guards.map(() => 9);
+  const flat = (o: THREE.Object3D, x: number, z: number, dir: number) => { o.position.x = x; o.position.z = z; o.rotation.y = -dir; };
   return {
     el,
-    resize(a, b, dpr) { w = a; h = b; r.setPixelRatio(Math.min(dpr, 2)); r.setSize(a, b, false); cam.aspect = a / b; cam.updateProjectionMatrix(); },
-    pick(px, py) {
-      rayc.setFromCamera(new THREE.Vector2((px / w) * 2 - 1, 1 - (py / h) * 2), cam);
-      rayc.ray.intersectPlane(ground, hit); return { x: hit.x, y: hit.z };
-    },
+    resize(a, b) { w = a; h = b; cam.aspect = a / b; cam.updateProjectionMatrix(); pipe.resize(); },
+    pick(px, py) { rayc.setFromCamera(new THREE.Vector2((px / w) * 2 - 1, 1 - (py / h) * 2), cam); rayc.ray.intersectPlane(ground, hit); return { x: hit.x, y: hit.z }; },
     draw(f, dt) {
-      const { sim, now } = f, wide = f.overview || f.menu;
-      // Camera
-      const fit = Math.max(150, 215 / cam.aspect);
-      const want = wide ? { x: W / 2 - (f.menu ? 24 : 0), z: H / 2 + (f.menu ? 6 : 0), d: f.menu ? fit * 0.86 : fit, tilt: f.menu ? 0.88 : 1.2 }
-        : { x: f.player.x, z: f.player.y + 0.6, d: 27 * Math.max(1, 1.25 / cam.aspect), tilt: 1.02 };
-      const e = 1 - Math.exp(-dt * (wide || wasWide ? 3.2 : 9));
-      if (!wide && eye.d < 34) wasWide = false; if (wide) wasWide = true;
-      eye.x += (want.x - eye.x) * e; eye.z += (want.z - eye.z) * e; eye.d += (want.d - eye.d) * e; eye.tilt += (want.tilt - eye.tilt) * e;
-      const sway = f.menu ? Math.sin(now * 0.12) * 0.35 : 0;
-      cam.position.set(eye.x + Math.sin(sway) * Math.cos(eye.tilt) * eye.d, Math.sin(eye.tilt) * eye.d, eye.z + Math.cos(sway) * Math.cos(eye.tilt) * eye.d);
-      cam.lookAt(eye.x, 0.6, eye.z);
-      const span = Math.min(80, 12 + eye.d * 0.55);
-      if (sun.shadow.camera.right !== span) { Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 260 }); sun.shadow.camera.updateProjectionMatrix(); }
-      sun.position.set(eye.x - 45, 90, eye.z - 38); sun.target.position.set(eye.x, 0, eye.z);
-      (scene.background as THREE.Color).lerp(sim.alarm > 0 ? alarmBg : seaBg, Math.min(1, dt * 3));
-      sun.color.set(sim.alarm > 0 && Math.sin(now * 7) > 0 ? "#ff8a8a" : "#fff0d6");
-      for (let i = 0; i < 160; i++) {
-        const a = (i * 2.399) % (Math.PI * 2), d = 0.62 + ((i * 37) % 50) / 60;
-        m4.makeTranslation(W / 2 + Math.cos(a) * W * d + Math.sin(now * 0.6 + i) * 1.2, -2.35, H / 2 + Math.sin(a) * H * d); foam.setMatrixAt(i, m4);
-      }
-      foam.instanceMatrix.needsUpdate = true;
+      const { sim, now } = f, wide = f.overview || f.menu; clock += dt;
+      const gait: Gait = sim.p.speed < 0.2 ? (sim.p.sneak ? "sneak" : "idle") : sim.p.sneak ? "sneak" : sim.p.run ? "run" : "walk";
+      // ---- Camera: closer when sneaking, further back when running ----
+      const fit = Math.max(152, 218 / cam.aspect), close = (gait === "sneak" ? 17.5 : gait === "run" ? 23 : 20) * Math.max(1, 1.25 / cam.aspect), ahead = gait === "run" ? 1.6 : 0.7;
+      const want = wide ? (f.menu ? { x: 62, z: 47, d: fit * 0.5, tilt: 0.78 } : { x: W / 2, z: H / 2 + 2, d: fit, tilt: 1.3 }) : { x: f.player.x + Math.cos(f.player.dir) * ahead, z: f.player.y + 0.5 + Math.sin(f.player.dir) * ahead * 0.6, d: close, tilt: 0.98 };
+      const e = 1 - Math.exp(-dt * (wide || wasWide ? 3.4 : 5.5)), ed = 1 - Math.exp(-dt * (wide || wasWide ? 3.4 : 2.2));
+      if (!wide && eye.d < 30) wasWide = false; if (wide) wasWide = true;
+      eye.x += (want.x - eye.x) * e; eye.z += (want.z - eye.z) * e; eye.d += (want.d - eye.d) * ed; eye.tilt += (want.tilt - eye.tilt) * ed;
+      const sway = f.menu ? Math.sin(now * 0.08) * 0.45 : 0, shift = f.menu && cam.aspect > 1.2 ? -eye.d * 0.17 : 0;
+      cam.position.set(eye.x + shift * Math.cos(sway) + Math.sin(sway) * Math.cos(eye.tilt) * eye.d, Math.sin(eye.tilt) * eye.d, eye.z - shift * Math.sin(sway) + Math.cos(sway) * Math.cos(eye.tilt) * eye.d);
+      cam.lookAt(aim.set(eye.x + shift * Math.cos(sway), 0.6, eye.z - shift * Math.sin(sway))); cam.updateMatrixWorld();
+      glow.right.setFromMatrixColumn(cam.matrixWorld, 0); glow.up.setFromMatrixColumn(cam.matrixWorld, 1);
+      pipe.shadowSize(eye.d < 32 ? 44 : eye.d < 100 ? 130 : 190); pipe.aimSun(aim);
+      const loud = sim.alarm > 0 && !f.menu, beat = 0.5 + 0.5 * Math.sin(now * 7);
+      fill.color.lerp(loud ? alarm : calm, Math.min(1, dt * 5)); fill.intensity = loud ? 0.7 + beat * 1.5 : 0.75;
 
-      // Sight
-      n = 0;
-      const reach = wide ? 999 : 24;
-      const near = (x: number, y: number, k = 0) => Math.abs(x - eye.x) < reach + k && Math.abs(y - eye.z) < reach + k;
-      const rays = wide ? 6 : 14;
-      if (sim.camsOff <= 0) CAMERAS.forEach((c, i) => { if (near(c.x, c.y)) putFan(fan(sim, c.x, c.y, sim.camDir(i), c.fov, c.range, rays), c.x, c.y, C.danger, 0.32); });
-      putFan(fan(sim, TOWER.x, TOWER.y, sim.towerDir(), TOWER.fov, TOWER.range, 10), TOWER.x, TOWER.y, "#fff0b0", 0.34);
-      if (sim.camsOff <= 0) for (const l of searchlights(sim.t)) putDisc(l.x, l.y, l.r, "#fff0b0", 0.5);
-      f.guards.forEach((g, i) => { if (near(g.x, g.y)) putFan(fan(sim, g.x, g.y, g.dir, GUARD_FOV, GUARD_RANGE, rays), g.x, g.y, sim.guards[i].mode === "patrol" ? "#ff9a3c" : C.danger, 0.36); });
-      for (const s of f.noises) putDisc(s.x, s.y, s.r * Math.min(1, s.age * 2.5), "#ffffff", Math.max(0, 0.45 - s.age * 0.9), Math.max(0.01, s.r * Math.min(1, s.age * 2.5) - 0.12));
-      if (!wide) putDisc(f.player.x, f.player.y, 0.62, C.prisoner, 0.85, 0.5);
-      f.drones.forEach((d, i) => { if (sim.drones[i].mode === "hunt") putDisc(d.x, d.y, DRONE_VIEW, C.danger, 0.4); });
-      sight.setDrawRange(0, n); sight.attributes.position.needsUpdate = sight.attributes.color.needsUpdate = true;
-
-      // Fittings
-      doorMeshes.forEach((o, i) => {
-        o.open += ((sim.open[i] ? 1 : 0) - o.open) * Math.min(1, dt * 12);
-        const { d, wide: hz, pair } = o, half = (hz ? d.w : d.h) / 2, slide = o.open * half * 0.92;
-        pair.forEach((m, s) => {
-          const off = (s ? 1 : -1) * (half / 2 + slide);
-          m.position.set(d.x + d.w / 2 + (hz ? off : 0), 0, d.y + d.h / 2 + (hz ? 0 : off));
-        });
+      // ---- What can see you ----
+      const reach = wide ? (f.menu ? 80 : 999) : 26, near = (x: number, y: number, k = 0) => Math.abs(x - eye.x) < reach + k && Math.abs(y - eye.z) < reach + k, rays = wide ? 7 : 16, off = sim.camsOff > 0;
+      cams.forEach((c, i) => {
+        const m = CAMERAS[i], dir = sim.camDir(i); c.root.rotation.set(0, -dir, -0.32); c.mat.color.copy(off ? CYAN : RED).multiplyScalar(off ? 0.25 : 2.6 + Math.sin(now * 5 + i));
+        c.root.visible = near(m.x, m.y); if (off || !c.root.visible) { if (off && c.root.visible && Math.random() < dt * 1.5) for (let q = 0; q < 5; q++) mote(m.x, c.y, m.y, 1.2, 1, 0.5, 0.06, CYAN, 1.6); return; }
+        const lx = m.x + Math.cos(dir) * 0.4, lz = m.y + Math.sin(dir) * 0.4; glow.beam(lx, c.y - 0.13, lz, m.x, m.y, fan(sim, m.x, m.y, dir, m.fov, m.range, rays), RED, 0.55);
       });
-      cams.forEach((c, i) => { c.g.rotation.y = -sim.camDir(i); c.eye.color.set(sim.camsOff > 0 ? "#444a60" : C.danger); });
-      (buttons[0].material as THREE.MeshBasicMaterial).color.set(sim.camsOff > 0 ? C.good : C.warn);
-      (buttons[1].material as THREE.MeshBasicMaterial).color.set(sim.cargoAt >= 0 ? C.good : C.warn);
-      buttons.forEach((b) => b.scale.setScalar(1 + Math.sin(now * 4) * 0.12));
+      const td = sim.towerDir(); lampHead.rotation.set(0, -td, 0); lampHead.rotateZ(-0.35);
+      if (near(TOWER.x, TOWER.y, 26)) glow.beam(TOWER.x + Math.cos(td) * 0.4, 4.85, TOWER.y + Math.sin(td) * 0.4, TOWER.x + Math.cos(td) * 1.9, TOWER.y + Math.sin(td) * 1.9, fan(sim, TOWER.x, TOWER.y, td, TOWER.fov, TOWER.range, 12), GOLD, 0.6);
+      if (!off) searchlights(sim.t).forEach((l, i) => { if (near(l.x, l.y, 6)) { const [mx, mz] = i ? [87.5, 81.5] : [59.5, 71.5]; glow.spot(mx, 4.7, mz, l.x, l.y, l.r, GOLD, 0.75); } });
 
-      // People and machines
-      stride += dt * sim.p.speed * 3.1;
-      hero.pose(stride, Math.min(1, sim.p.speed / 4) * 0.95, sim.p.sneak);
-      hero.g.position.x = f.player.x; hero.g.position.z = f.player.y; hero.g.rotation.y = -f.player.dir;
-      ghost.g.visible = !!f.ghost;
-      if (f.ghost) { ghost.pose(now * 12, 0.8, false); ghost.g.position.x = f.ghost.x; ghost.g.position.z = f.ghost.y; ghost.g.rotation.y = -f.ghost.dir; }
-      marks.forEach((m) => (m.s.visible = false));
-      let mk = 0;
+      // ---- Guards ----
+      marks.forEach((m) => (m.s.visible = false)); let mk = 0;
       f.guards.forEach((g, i) => {
-        const b = robots[i]; if (!b) return;
-        const mode = sim.guards[i].mode;
-        b.g.visible = near(g.x, g.y); b.g.position.set(g.x, Math.sin(now * 5 + i) * 0.03, g.y); b.g.rotation.y = -g.dir; b.eye.color.set(mode === "patrol" ? C.warn : C.danger);
-        if (mode !== "patrol" && b.g.visible && mk < marks.length) {
+        const b = guards[i], mode = sim.guards[i].mode, seen = near(g.x, g.y), moved = Math.hypot(g.x - b.x, g.y - b.z) > dt * 0.3; b.x = g.x; b.z = g.y; b.root.visible = seen; heard[i] += dt; if (mode === "patrol") heard[i] = 9; else if (heard[i] > 8) heard[i] = 0; if (!seen) return;
+        flat(b.root, g.x, g.y, g.dir); b.pose(mode, moved, now, dt);
+        const c = mode === "patrol" ? AMBER : RED, ex = g.x + Math.cos(g.dir) * 0.25, ez = g.y + Math.sin(g.dir) * 0.25;
+        glow.beam(ex, 1.68, ez, g.x, g.y, fan(sim, g.x, g.y, g.dir, GUARD_FOV, GUARD_RANGE, rays), c, mode === "patrol" ? 0.42 : 0.6);
+        if (heard[i] < 0.7) for (const k of [0, 0.15]) { const q = heard[i] - k; if (q > 0) glow.hoop(g.x, g.y, 0.4 + q * 2.6, 0.35, RED, 2 * (1 - heard[i] / 0.7)); }
+        if (mode !== "patrol" && mk < marks.length) {
           const m = marks[mk++], t = mode === "chase" ? "!" : "?";
-          if (m.text !== t) {
-            m.text = t; const c = m.c.getContext("2d")!; c.clearRect(0, 0, 64, 64); c.font = '400 56px "Lilita One", Impact, sans-serif'; c.textAlign = "center"; c.textBaseline = "middle";
-            c.lineWidth = 10; c.strokeStyle = C.ink; c.strokeText(t, 32, 34); c.fillStyle = t === "!" ? C.danger : C.warn; c.fillText(t, 32, 34); m.s.material.map!.needsUpdate = true;
-          }
-          m.s.visible = true; m.s.position.set(g.x, 2.9, g.y);
+          if (m.text !== t) { m.text = t; const c2 = m.c.getContext("2d")!; c2.clearRect(0, 0, 64, 64); c2.font = '800 56px "Chakra Petch", Impact, sans-serif'; c2.textAlign = "center"; c2.textBaseline = "middle"; c2.lineWidth = 9; c2.strokeStyle = "#0b0d14"; c2.strokeText(t, 32, 34); c2.fillStyle = t === "!" ? C.danger : C.warn; c2.fillText(t, 32, 34); m.s.material.map!.needsUpdate = true; }
+          m.s.visible = true; m.s.position.set(g.x, 2.75 + Math.sin(now * 8) * 0.05, g.y);
         }
       });
       f.drones.forEach((d, i) => {
-        const hunt = sim.drones[i].mode === "hunt", home = Math.hypot(d.x - 84.5 - i * 2, d.y - 16.5) < 0.4;
-        const y = hunt || !home ? 3 + Math.sin(now * 3 + i) * 0.2 : 0.35;
-        drones[i].position.set(d.x, drones[i].position.y + (y - drones[i].position.y) * Math.min(1, dt * 4), d.y);
+        const o = drones[i], hunt = sim.drones[i].mode === "hunt", home = Math.hypot(d.x - 84.5 - i * 2, d.y - 16.5) < 0.4, air = hunt || !home;
+        o.y += ((air ? 3.1 + Math.sin(now * 3 + i) * 0.15 : 0.32) - o.y) * Math.min(1, dt * 3.5); o.root.position.set(d.x, o.y, d.y); o.root.rotation.set(Math.sin(now * 2.3 + i) * (air ? 0.09 : 0), now * (air ? 0.7 : 0), Math.cos(now * 1.9 + i) * (air ? 0.09 : 0)); o.spin(now, air ? 1 : 0); if (hunt) glow.spot(d.x, o.y - 0.15, d.y, d.x, d.y, DRONE_VIEW, RED, 1);
       });
+
+      // ---- The prisoner, the noise and the prints ----
+      hero.pose(gait, sim.p.speed, dt, now); flat(hero.root, f.player.x, f.player.y, f.player.dir); hero.root.visible = !f.menu;
+      const tone2 = gait === "run" ? ORANGE : gait === "sneak" ? CYAN : WHITE;
+      if (hero.phase < lastPhase) half = 0; lastPhase = hero.phase;
+      const step = Math.floor(hero.phase / Math.PI);
+      if (step !== half && !f.menu) {
+        half = step; const s = step % 2 ? 1 : -1, x = f.player.x - Math.sin(f.player.dir) * 0.13 * s, z = f.player.y + Math.cos(f.player.dir) * 0.13 * s; prints.push({ x, z, dir: f.player.dir, age: 0, c: tone2 }); if (prints.length > 40) prints.shift();
+        if (gait === "run") for (let i = 0; i < 6; i++) mote(x, 0.1, z, 0.9, 0.7, 0.55, 0.2, DUST, 0.32); else if (gait === "walk") mote(x, 0.08, z, 0.3, 0.3, 0.4, 0.13, DUST, 0.18);
+      }
+      if (!wide) {
+        for (const p of prints) { p.age += dt; const a = Math.max(0, 1 - p.age / 2.6) * 0.75, dx = Math.cos(p.dir), dz = Math.sin(p.dir); if (a) { glow.line(p.x - dx * 0.02, p.z - dz * 0.02, p.x + dx * 0.17, p.z + dz * 0.17, 0.12, p.c, a, a * 0.7, 0.03); glow.line(p.x - dx * 0.13, p.z - dz * 0.13, p.x - dx * 0.05, p.z - dz * 0.05, 0.1, p.c, a, a, 0.03); } }
+        glow.hoop(f.player.x, f.player.y, 0.62, 0.14, tone2, 1.1, 0.04, 40, now * 1.4, now * 1.4 + TAU * 0.8);
+        // Rings spread out to where the sound can be heard, with a trail behind the front
+        for (const s of f.noises) {
+          const big = s.r > 4, c = s.r >= 10 ? GOLD : big ? ORANGE : WHITE, k = s.age / 0.95, edge = s.r * (1 - (1 - k) ** 2.4), fade = (1 - k) ** 1.4;
+          glow.hoop(s.x, s.y, edge, Math.min(edge, big ? 1.5 : 0.6), c, fade * (big ? 0.5 : 0.55), 0.06, 64); glow.hoop(s.x, s.y, edge, 0.08, c, fade * 2.6, 0.065, 64);
+          for (const d of [0.16, 0.32]) if (k > d) { const q = (k - d) / (1 - d), rr = s.r * (1 - (1 - q) ** 2.4) * 0.86; glow.hoop(s.x, s.y, rr, big ? 0.22 : 0.12, c, fade * 0.9, 0.06, 56); }
+          glow.hoop(s.x, s.y, s.r, 0.06, c, 0.35 * fade, 0.055, 64);
+          const ticks = big ? 36 : 18; for (let i = 0; i < ticks; i++) { const a = (i / ticks) * TAU + s.x, l = (big ? 0.55 : 0.24) * (0.6 + 0.4 * Math.sin(i * 2.4 + now * 20)); glow.line(s.x + Math.cos(a) * edge, s.y + Math.sin(a) * edge, s.x + Math.cos(a) * (edge + l), s.y + Math.sin(a) * (edge + l), 0.045, c, fade * 1.5, 0, 0.06); }
+          if (s.age < dt * 1.5 && big) for (let i = 0; i < 5; i++) mote(s.x, 0.1, s.y, 1.6, 1.2, 0.5, 0.05, c, 1.6);
+        }
+      }
+      ghost.root.visible = !!f.ghost && !wide;
+      if (f.ghost) { ghost.pose("run", 5, dt, now); flat(ghost.root, f.ghost.x, f.ghost.y, f.ghost.dir); if (!wide) glow.hoop(f.ghost.x, f.ghost.y, 0.5, 0.2, CYAN, 0.7); }
+
+      // ---- Fittings ----
+      doorMeshes.forEach((o, i) => { o.open += ((sim.open[i] ? 1 : 0) - o.open) * Math.min(1, dt * 10); const { d } = o, len = (o.wide ? d.w : d.h) / 2; o.lamp.color.copy(o.open > 0.5 ? GREEN : RED).multiplyScalar(2.2); o.pair.forEach((m, s) => { const q = (s ? 1 : -1) * (len / 2 + o.open * len * 0.93); m.position.set(d.x + d.w / 2 + (o.wide ? q : 0), 0, d.y + d.h / 2 + (o.wide ? 0 : q)); }); });
+      buttons.forEach((b, i) => { (b.material as THREE.MeshBasicMaterial).color.copy((i ? sim.cargoAt >= 0 : off) ? GREEN : AMBER).multiplyScalar(1.8 + Math.sin(now * 5)); if (near(b.position.x, b.position.z)) glow.hoop(b.position.x, b.position.z, 0.8 + (now % 1.4) * 0.5, 0.2, i ? AMBER : CYAN, 0.9 * (1 - (now % 1.4) / 1.4)); });
+      radars.forEach((g) => (g.rotation.y = now * 0.9)); town.holo.rotation.y = Math.sin(now * 0.3) * 0.5; town.holo.position.y = 0.95 + Math.sin(now * 1.4) * 0.03;
+      const hp = town.holo.position; if (near(hp.x, hp.z)) for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU, b = ((i + 1) / 24) * TAU; glow.v(hp.x + Math.cos(a) * 1.15, 0.62, hp.z + Math.sin(a) * 1.15, CYAN, 0.35, 0); glow.v(hp.x + Math.cos(b) * 1.15, 0.62, hp.z + Math.sin(b) * 1.15, CYAN, 0.35, 0); glow.v(hp.x + Math.cos(a) * 1.3, 1.5, hp.z + Math.sin(a) * 1.3, CYAN, 0, 2); }
+      for (const { a, side, i } of arms) { if (!(a.root.visible = near(a.root.position.x, a.root.position.z))) continue; a.pose(now * 1.3 + i * 1.7, side); if ((now * 0.6 + i * 0.37) % 1 < 0.25 && Math.random() < dt * 60) { a.tip.getWorldPosition(tip); mote(tip.x, tip.y, tip.z, 1.4, 0.8, 0.45, 0.05, AMBER, 2.2); glow.puff(tip.x, tip.y, tip.z, 0.5, WHITE, 1.4); } }
+      belts.forEach((p, b) => { for (let i = 0; i < per; i++) { const u = (i / per + now * 0.045 * (b % 2 ? -1 : 1) + 10) % 1; m4.makeTranslation(p.x + 0.35 + u * (p.w - 0.7), 0.5, p.y + 0.5); heads.forEach((q) => q.setMatrixAt(b * per + i, m4)); } }); heads.forEach((q) => (q.instanceMatrix.needsUpdate = true));
+      // Steam, reactor sparks, plant dust
+      for (const p of props) { if ((p.kind !== "boiler" && p.kind !== "reactor" && p.kind !== "turbine" && p.kind !== "counter") || wide || !near(p.x, p.y)) continue; if (Math.random() < dt * (p.kind === "reactor" ? 9 : 4)) { if (p.kind === "reactor") mote(p.x + 3.5, 2.8, p.y + 3.5, 0.8, 1.3, 1.4, 0.07, GREEN, 1.6); else mote(p.x + p.w * (p.kind === "counter" ? Math.random() : 0.22), p.kind === "counter" ? 0.9 : 2, p.y + p.h / 2, 0.12, 0.7, 1.7, 0.38, WHITE, 0.1); } }
+      for (let i = motes.length - 1; i >= 0; i--) { const m = motes[i]; m.age += dt; if (m.age > m.life) { motes.splice(i, 1); continue; } m.x += m.vx * dt; m.y = Math.max(0.03, m.y + m.vy * dt); m.z += m.vz * dt; if (m.r < 0.1) m.vy -= dt * 3; const q = m.age / m.life; glow.puff(m.x, m.y, m.z, m.r * (1 + q * 1.4), m.c, m.a * (1 - q)); }
+
       const pad = EXIT_AREA.drone, until = sim.cargoAt - sim.t, away = sim.cargoAt < 0 ? 1 : until > 0 ? Math.min(1, until / 5) : Math.min(1, Math.max(0, -until - 9) / 3);
-      cargo.visible = away < 1; cargo.position.set(pad.x + pad.w / 2, 1.2 + away * 26, pad.y + pad.h / 2 - away * 12);
-      const bx = sim.boatIn() ? 129.4 : 141; boat.position.x += (bx - boat.position.x) * Math.min(1, dt * 2.5); if (Math.abs(boat.position.x) < 1) boat.position.x = bx;
-      boat.position.set(boat.position.x, -1.5 + Math.sin(now * 1.5) * 0.12, 38.5);
-      donkey.rotation.z = sim.bray > 6.5 ? Math.sin(now * 28) * 0.08 : 0; donkey.position.y = sim.bray > 6.5 ? Math.abs(Math.sin(now * 16)) * 0.18 : 0;
-      cans.forEach((m, i) => { const c = sim.cans[i]; m.visible = !!c; if (c) { m.position.set(c.x, 0.12 + Math.sin(Math.min(1, c.life / 0.75) * Math.PI) * 1.4, c.y); m.rotation.x = c.life * 20; } });
-      r.render(scene, cam);
+      cargo.root.visible = away < 1; cargo.root.position.set(pad.x + pad.w / 2, 1.5 + away * 24, pad.y + pad.h / 2 - away * 14); cargo.root.rotation.z = -away * 0.12; cargo.spin(now, 0.8);
+      if (away < 0.6) glow.spot(cargo.root.position.x, cargo.root.position.y, cargo.root.position.z, pad.x + pad.w / 2, pad.y + pad.h / 2, 2.2, GREEN, 0.7);
+      const bx = sim.boatIn() ? 132.1 : 146, was = boat.position.x; boat.position.x += (bx - was) * Math.min(1, dt * 1.6); boat.position.y = WATER_Y - 0.55 + Math.sin(now * 1.3) * 0.08; boat.rotation.set(Math.sin(now * 0.9) * 0.015, Math.PI, Math.sin(now * 1.1) * 0.03);
+      if (near(boat.position.x, 38.5, 8)) { const v = Math.abs(boat.position.x - was) / Math.max(dt, 0.001); for (const s of [-1, 1]) glow.hoop(boat.position.x, 38.5 + s * 1.4, 2.4 + (now % 1) * (1 + v * 0.2), 0.3, WHITE, (0.1 + Math.min(0.4, v * 0.08)) * (1 - (now % 1)), WATER_Y + 0.06, 40); }
+      buoys.forEach((b, i) => { b.position.y = WATER_Y + Math.sin(now * 1.4 + i) * 0.1; b.rotation.z = Math.sin(now * 1.1 + i * 2) * 0.12; glow.hoop(b.position.x, b.position.z, 0.6 + ((now * 0.6 + i * 0.3) % 1) * 1.1, 0.12, WHITE, 0.25 * (1 - ((now * 0.6 + i * 0.3) % 1)), WATER_Y + 0.06, 32); });
+      for (const x of Object.values(EXIT_AREA)) if (near(x.x, x.y, 5)) for (const k of [0, 0.5]) { const q = (now * 0.5 + k) % 1; glow.hoop(x.x + x.w / 2, x.y + x.h / 2, 0.4 + q * 1.6, 0.35, GREEN, 0.8 * (1 - q)); }
+      donkey.pose(now, sim.bray > 6.5);
+      if (sim.bray > 6.5 && Math.random() < dt * 20) mote(donkey.root.position.x + 1.5, 2, DONKEY.y + 0.6, 1.2, 0.6, 0.6, 0.14, GOLD, 0.9);
+      cans.forEach((m, i) => { const c = sim.cans[i]; m.visible = !!c; if (c) { m.position.set(c.x, 0.1 + Math.sin(Math.min(1, c.life / 0.75) * Math.PI) * 1.4, c.y); m.rotation.set(c.life * 14, 0, HALF); } });
+      spare.forEach((m, i) => { const p = PICKUPS[i]; m.visible = !sim.taken[i] && near(p.x, p.y); if (m.visible) { m.position.set(p.x, 0.42 + Math.sin(now * 2.5 + i) * 0.06, p.y); m.rotation.set(0.3, now * 1.6, 0); m.scale.setScalar(1.5); glow.hoop(p.x, p.y, 0.5, 0.3, CYAN, 0.9); } });
+      glow.flush(); pipe.render(clock, dt);
     },
   };
 }

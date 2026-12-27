@@ -12,6 +12,8 @@ export function play(name: string) {
   try { ctx ??= new AudioContext(); if (ctx.state === "suspended") void ctx.resume(); } catch { return; }
   switch (name) {
     case "step": return tone("triangle", 130, 60, 0.07, 0.05);
+    case "run": tone("triangle", 190, 55, 0.09, 0.13); return tone("square", 90, 50, 0.05, 0.035, 0.01);
+    case "pickup": tone("sine", 880, 1320, 0.09, 0.06); return tone("sine", 1320, 1760, 0.12, 0.05, 0.07);
     case "door": return tone("sawtooth", 90, 180, 0.18, 0.04);
     case "throw": return tone("sine", 400, 900, 0.12, 0.06);
     case "clank": tone("square", 1900, 1200, 0.09, 0.05); return tone("square", 1300, 900, 0.14, 0.04, 0.09);
