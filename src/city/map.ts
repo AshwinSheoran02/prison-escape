@@ -33,32 +33,44 @@ for (const [x, y] of [[8, 7], [19, 16], [45, 6], [47, 16], [53, 17], [64, 17], [
 for (const [x, y] of [[10, 3], [15, 3], [38, 18], [44, 14], [70, 10], [9, 40], [15, 41], [25, 53], [55, 53], [69, 61], [73, 61]]) put("chimney", x, y, 1, 1, 1.4);
 for (const [x, y] of [[17, 14], [67, 41], [36, 48]]) put("billboard", x, y, 6, 1, 0);
 // Streets and alleys
-for (const [x, y] of [[8, 21], [18, 24], [36, 21], [48, 24], [66, 21], [76, 24], [10, 43], [40, 46], [51, 43], [68, 43], [78, 46]]) put("car", x, y, 4, 2, 1.3);
+for (const [x, y] of [[8, 21], [18, 24], [66, 21], [76, 24], [10, 43], [40, 46], [68, 43], [78, 46]]) put("car", x, y, 4, 2, 1.3);
 for (const [x, y] of [[27, 6], [30, 33], [27, 52], [57, 9], [60, 30], [57, 55]]) put("car", x, y, 2, 4, 1.3);
 for (const [x, y] of [[12, 4], [14, 12], [41, 5], [44, 11], [72, 8], [64, 13], [12, 34], [20, 34], [71, 28], [76, 34], [14, 55], [44, 50], [39, 55], [71, 52]]) put("bin", x, y, 1, 1, 1.2);
 for (const [x, y] of [[33, 28], [46, 28], [33, 40], [44, 40], [53, 28]]) put("bench", x, y, 2, 1, 0.5);
 for (const [x, y] of [[33, 30], [38, 28], [33, 36], [38, 40], [50, 40], [54, 30], [54, 40]]) put("tree", x, y, 1, 1, 0);
 
-/** Things the club's line can hook: x, y and how high. */
-export const HOOKS: [number, number, number][] = [
-  ...props.filter((p) => p.kind === "tank").map((p) => [p.x + 1.5, p.y + 1.5, p.top] as [number, number, number]),
-  ...props.filter((p) => p.kind === "shed").map((p) => [p.x + 1.5, p.y + 1, p.top] as [number, number, number]),
-  [TOWER.x + 1, TOWER.y + 1, 15], [TOWER.x + 5, TOWER.y + 5, 15], [CHURCH.x + 1, CHURCH.y + 4, 7],
+/** Cables strung across the streets, high enough to swing under: two ends, and the hook in the middle. */
+export const CABLES: [number, number, number, number, number][] = [
+  [26, 7, 32, 7, 11], [26, 17, 32, 17, 11], [26, 30, 32, 30, 10.5], [26, 39, 32, 39, 11], [26, 52, 32, 52, 10.5], [26, 60, 32, 60, 11],
+  [56, 7, 62, 7, 11], [56, 17, 62, 17, 11], [56, 30, 62, 30, 11], [56, 39, 62, 39, 10.5], [56, 52, 62, 52, 11], [56, 60, 62, 60, 11],
+  [6, 20, 6, 26, 11], [19, 20, 19, 26, 10.5], [38, 20, 38, 26, 11], [49, 20, 49, 26, 11], [67, 20, 67, 26, 10.5], [77, 20, 77, 26, 12],
+  [7, 42, 7, 48, 11], [19, 42, 19, 48, 11], [38, 42, 38, 48, 10.5], [50, 42, 50, 48, 11], [66, 42, 66, 48, 11], [77, 42, 77, 48, 10.5],
 ];
-/** Street lamps are hooks too: they throw you upwards. */
-export const LAMPS: [number, number][] = [[27, 13], [31, 20], [57, 14], [61, 20], [27, 25], [31, 42], [61, 26], [57, 42], [27, 48], [31, 55], [57, 48], [61, 55], [12, 20.6], [44, 20.6], [70, 25.4], [8, 47.4], [38, 42.6], [70, 47.4]];
-for (const [x, y] of LAMPS) HOOKS.push([x, y, 5]);
+/** Street lamps. */
+export const LAMPS: [number, number][] = [[27, 13], [31, 20], [57, 14], [61, 20], [27, 25], [31, 42], [61, 26], [57, 42], [27, 48], [31, 55], [57, 48], [61, 55]];
+export type Hook = { x: number; y: number; z: number; free: boolean };
+/** Everything the wire can bite: cables, water towers, and the edge of every roof. */
+export const HOOKS: Hook[] = [
+  ...CABLES.map(([a, c, d, e, z]) => ({ x: (a + d) / 2, y: (c + e) / 2, z: z - 0.3, free: true })),
+  ...props.filter((p) => p.kind === "tank").map((p) => ({ x: p.x + 1.5, y: p.y + 1.5, z: p.top + 0.6, free: false })),
+  ...BUILDINGS.flatMap((o) => { const out: Hook[] = [], nx = Math.max(1, Math.round(o.w / 4)), ny = Math.max(1, Math.round(o.h / 4)); for (let i = 0; i < nx; i++) for (const y of [o.y, o.y + o.h]) out.push({ x: o.x + ((i + 0.5) * o.w) / nx, y, z: o.z, free: false }); for (let i = 0; i < ny; i++) for (const x of [o.x, o.x + o.w]) out.push({ x, y: o.y + ((i + 0.5) * o.h) / ny, z: o.z, free: false }); return out; }),
+];
 
 export const START = { x: 20.5, y: 9.5 };
-export type Post = { x: number; y: number; to?: [number, number]; gun?: boolean };
-/** Three people are calling. Each is held by more men than the last. */
-export const CALLS = [
-  { x: 49.5, y: 8.5, name: "Mina", men: [{ x: 45.5, y: 4.5, to: [50.5, 4.5] }, { x: 52.5, y: 8.5, to: [46.5, 8.5] }] as Post[] },
-  { x: 71.5, y: 31.5, name: "Old Joe", men: [{ x: 71.5, y: 26.5, to: [71.5, 24.5] }, { x: 71.5, y: 34.5, to: [66, 34.5] }, { x: 63.5, y: 31.5, to: [68.5, 31.5], gun: true }] as Post[] },
-  { x: 41.5, y: 60.5, name: "Dr. Rao", men: [{ x: 37.5, y: 58.5, to: [37.5, 61] }, { x: 46.5, y: 60.5, to: [50, 60.5] }, { x: 44.5, y: 55.5, to: [54, 55.5] }, { x: 48.5, y: 58.5, gun: true }] as Post[] },
+export type Kind = "thug" | "heavy" | "gun" | "boss";
+export type Post = { x: number; y: number; to?: [number, number]; kind?: Kind };
+export type JobKind = "mugging" | "bomb" | "hostage" | "car" | "machine";
+export type Job = { kind: JobKind; name: string; brief: string; done: string; x: number; y: number; time: number; men: Post[] };
+/** Five calls in one night. Each asks for something different. */
+export const JOBS: Job[] = [
+  { kind: "mugging", name: "Mugging", brief: "A woman is cornered on the street", done: "Mina gets home tonight", x: 45.5, y: 25.4, time: 90, men: [{ x: 43.8, y: 24.2 }, { x: 47.2, y: 24 }] },
+  { kind: "bomb", name: "Bomb", brief: "Follow the ticking and stop it", done: "The ticking stops", x: 71.5, y: 30.5, time: 80, men: [{ x: 71.5, y: 27, to: [71.5, 24.5] }, { x: 71.5, y: 34.5, to: [66, 34.5] }, { x: 68, y: 34.4, kind: "heavy" }] },
+  { kind: "hostage", name: "Hostage", brief: "They will hurt him if they hear you coming", done: "Dr. Rao is safe", x: 41.5, y: 60.5, time: 110, men: [{ x: 37.5, y: 58.5, to: [37.5, 61] }, { x: 46.5, y: 60.5, to: [50, 60.5] }, { x: 44.5, y: 58.6, kind: "gun" }, { x: 39, y: 60.5, kind: "heavy" }] },
+  { kind: "car", name: "Getaway", brief: "She is in the car. Land on its roof", done: "The car is stopped", x: 29, y: 30, time: 130, men: [] },
+  { kind: "machine", name: "The Silence", brief: "A machine on the church drowns out the city. Go by memory", done: "The city can be heard again", x: 41, y: 35, time: 200, men: [{ x: 38.5, y: 33.5 }, { x: 46, y: 33 }, { x: 46, y: 37.5, kind: "heavy" }, { x: 41.5, y: 37.3, kind: "boss" }] },
 ];
-/** Others walk the streets between them. */
-export const STREET: Post[] = [
-  { x: 28.5, y: 3, to: [28.5, 18] }, { x: 34, y: 23, to: [54, 23] }, { x: 59, y: 26, to: [59, 40] }, { x: 34, y: 44.5, to: [49.5, 44.5] }, { x: 13.5, y: 25, to: [13.5, 34] }, { x: 64, y: 44.5, to: [78, 44.5] }, { x: 28.5, y: 56, to: [28.5, 44] },
-];
-export const BELL = { every: 24, first: 9, x: TOWER.x + 3, y: TOWER.y + 3, z: 14 };
+/** Others walk the streets all night. */
+export const STREET: Post[] = [{ x: 28.5, y: 3, to: [28.5, 14] }, { x: 13.5, y: 25, to: [13.5, 34] }, { x: 64, y: 45.5, to: [78, 45.5] }, { x: 27, y: 56, to: [27, 58.5] }];
+/** The getaway car drives round these corners. */
+export const LOOP: [number, number][] = [[29, 23.4], [59, 23.4], [59, 44.6], [29, 44.6]];
+export const BELL = { every: 30, first: 14, x: TOWER.x + 3, y: TOWER.y + 3, z: 14 };

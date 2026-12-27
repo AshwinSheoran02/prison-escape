@@ -8,9 +8,29 @@ import { cast } from "../look.ts";
 const HALF = Math.PI / 2, s = Math.sin;
 const joint = (parent: THREE.Object3D, x: number, y: number, z: number, kit?: Kit) => { const g = new THREE.Group(); g.position.set(x, y, z); if (kit) g.add(...kit.build().children); parent.add(g); return g; };
 type Pose = Partial<Record<keyof typeof N, number>>;
-const OWN: Record<string, ((t: number, phase: number) => Pose) | undefined> = {
-  climb: (_t, p) => ({ hip: 0.56, lean: 0.15, lz: 2.5 + s(p) * 0.5, rz: 2.5 - s(p) * 0.5, le: 0.6 - s(p) * 0.4, re: 0.6 + s(p) * 0.4, lt: 0.9 + s(p) * 0.7, rt: 0.9 - s(p) * 0.7, lk: 1.3, rk: 1.3, headZ: 0.5 }),
-  line: (t) => ({ hip: 0.56, lean: 0.75, rz: 3.0, re: 0, rx: 0.05, lz: 0.4, le: 0.5, lx: 0.4, lt: -0.5 + s(t * 6) * 0.1, lk: 0.6, rt: -0.15, rk: 1.1, headZ: 0.5 }),
+const ease = (a: number, b: number, t: number) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return k * k * (3 - 2 * k); }, bump = (a: number, b: number, t: number) => ease(a, a + 0.35, t) - ease(b - 0.35, b, t);
+const OWN: Record<string, ((t: number, phase: number, v?: number) => Pose) | undefined> = {
+  // He is never quite still: he breathes, shifts his weight, cocks his head at a sound, rolls a club
+  rest: (t) => {
+    const q = t % 11, listen = bump(3, 6, q), roll = bump(7.6, 9.6, q), sway = s(t * 0.8), breath = s(t * 1.9);
+    return { hip: 0.535 + breath * 0.006 - roll * 0.02, lean: 0.06 + breath * 0.025 + listen * 0.14, side: sway * 0.06, twist: -0.25 + sway * 0.05 + listen * 0.5 - roll * 0.2, headY: 0.25 + s(t * 0.43) * 0.3 - listen * 0.9, headX: listen * 0.42, headZ: 0.12 + listen * 0.1,
+      rz: 0.15 + breath * 0.03 + roll * 1.2, rx: 0.2, re: 0.35 + roll * (0.9 + s(t * 14) * 0.55), lz: 0.1 - breath * 0.03 + listen * 1.45, lx: 0.22 + listen * 0.25, le: 0.4 + listen * 1.75, lt: 0.28 + sway * 0.05, lk: 0.32 - sway * 0.08, rt: -0.2 + sway * 0.05, rk: 0.16 + sway * 0.08 };
+  },
+  ready: (t) => ({ hip: 0.47 + s(t * 5) * 0.012, lean: 0.24, twist: -0.45 + s(t * 2.5) * 0.06, lz: 1.35 + s(t * 5) * 0.06, le: 1.25, lx: 0.05, rz: 0.85, re: 1.75, rx: 0.2, lt: 0.75, lk: 0.85, rt: -0.4, rk: 0.7, headY: 0.35 + s(t * 1.7) * 0.2, headZ: 0.1 }),
+  dash: (_t, p) => { const a = s(p), c = Math.cos(p); return { hip: 0.53 + Math.abs(c) * 0.05, lean: 0.52, twist: a * 0.28, lz: -a * 1.25 - 0.1, rz: a * 1.25 - 0.1, le: 1.35, re: 1.35, lx: 0.12, rx: 0.12, lt: 0.35 + a * 1.05, rt: 0.35 - a * 1.05, lk: 0.35 + Math.max(0, c) * 1.6, rk: 0.35 + Math.max(0, -c) * 1.6, headZ: 0.38 }; },
+  // Hanging on the wire: legs whip through at the bottom and tuck at the ends. `p` is his speed along the arc
+  swing: (t, _p, v = 0) => ({ hip: 0.56, lean: -0.12, twist: 0.25, rz: 3.05, re: 0.05, rx: 0.04, lz: 0.5 + v * 0.5 + s(t * 3) * 0.06, lx: 0.55, le: 0.35, lt: 0.35 + v * 0.95, lk: 0.95 - v * 0.65, rt: -0.1 + v * 0.75, rk: 1.25 - v * 0.75, headZ: 0.3 }),
+  // Feet on the wall, hand over hand up the wire
+  haul: (_t, p) => ({ hip: 0.5, lean: 0.05, rz: 2.75 + s(p) * 0.35, lz: 2.75 - s(p) * 0.35, re: 0.5 - s(p) * 0.45, le: 0.5 + s(p) * 0.45, rx: 0.02, lx: 0.02, lt: 1.35 + s(p) * 0.45, rt: 1.35 - s(p) * 0.45, lk: 0.7 + s(p) * 0.6, rk: 0.7 - s(p) * 0.6, headZ: 0.55 }),
+  // Over a ledge: both hands down on the edge, then a knee through the gap
+  vault: (_t, _p, v = 0) => v < 0.45 ? { hip: 0.52, lean: 0.35, lz: 2.3 - v * 2, rz: 2.3 - v * 2, le: 0.4, re: 0.4, lt: 0.4, lk: 1.1, rt: 0.1, rk: 0.7, headZ: 0.4 } : { hip: 0.42, lean: 0.85, lz: 0.55, rz: 0.75, le: 0.05, re: 0.1, lt: 1.95, lk: 1.9, rt: 0.5, rk: 1.6, headZ: 0.5 },
+  dive: (t) => ({ hip: 0.56, lean: 0.35, lz: -0.7, rz: -0.7, lx: 0.5, rx: 0.5, le: 0.2, re: 0.2, lt: 0.15 + s(t * 11) * 0.06, lk: 0.3, rt: -0.15, rk: 0.5, headZ: 0.55 }),
+  surf: (t) => ({ hip: 0.33 + s(t * 9) * 0.01, lean: 0.55, lz: 0.9 + s(t * 7) * 0.1, lx: 0.9, le: 0.3, rz: 0.5, re: 0.2, rx: 0.2, lt: 1.35, lk: 1.6, rt: 0.1, rk: 1.5, headZ: 0.4 }),
+  parry: () => ({ hip: 0.44, lean: 0.12, twist: 0.95, lz: 2.0, le: 1.1, lx: -0.3, rz: 1.5, re: 0.15, rx: -0.2, lt: 0.95, lk: 1, rt: -0.6, rk: 0.35, headZ: 0.1 }),
+  prise: (t) => ({ hip: 0.24, lean: 0.75, lz: 1.0 + s(t * 16) * 0.06, rz: 1.0 - s(t * 16) * 0.06, le: 0.5, re: 0.5, lx: -0.1, rx: -0.1, lt: 1.7, lk: 2.3, rt: 0.1, rk: 1.7, headX: 0.35, headZ: 0.2 }),
+  block: (t) => ({ hip: 0.5 + s(t * 2.4) * 0.008, lean: 0.12, lz: 1.5, le: 1.7, lx: -0.25, rz: 1.6, re: 1.75, rx: -0.25, lt: 0.45, lk: 0.45, rt: -0.35, rk: 0.2 }),
+  reel: (t) => ({ hip: 0.47, lean: -0.25 + s(t * 6) * 0.12, side: s(t * 4.5) * 0.18, lz: 0.6, lx: 0.7, le: 0.6, rz: 0.4, rx: 0.8, re: 0.6, headX: s(t * 5) * 0.35, headZ: -0.2, lt: 0.35, lk: 0.6, rt: -0.3, rk: 0.4 }),
+  cower: (t) => ({ hip: 0.42 + s(t * 13) * 0.004, lean: 0.35, lz: 1.9, rz: 1.9, le: 1.9, re: 1.9, lx: -0.15, rx: -0.15, lt: 0.6, lk: 1, rt: 0.3, rk: 0.9, headZ: 0.3 }),
   fall: (t) => ({ hip: 0.56, lean: 0.3, lz: 1.7, rz: 1.7, lx: 1.1 + s(t * 12) * 0.08, rx: 1.1, le: 0.3, re: 0.3, lt: 0.8, lk: 1.2, rt: 0.1, rk: 0.8, headZ: -0.2 }),
   strike0: () => ({ hip: 0.5, lean: 0.3, twist: 0.7, rz: 1.65, re: 0, rx: 0, lz: 0.6, le: 1.9, lt: 0.7, lk: 0.7, rt: -0.6, rk: 0.2 }),
   strike1: () => ({ hip: 0.52, lean: 0.25, twist: -0.8, lz: 1.65, le: 0, lx: 0, rz: 0.6, re: 1.9, rt: 0.6, rk: 0.6, lt: -0.6, lk: 0.2 }),
@@ -19,8 +39,8 @@ const OWN: Record<string, ((t: number, phase: number) => Pose) | undefined> = {
   land: () => ({ hip: 0.27, lean: 0.75, rz: 0.75, re: 0.05, lz: -0.7, lx: 0.7, le: 0.3, lt: 1.6, lk: 2.1, rt: 0.15, rk: 1.8, headZ: 0.65 }),
   perch: (t) => ({ hip: 0.26 + s(t * 1.5) * 0.004, lean: 0.62, rz: 0.72, re: 0.15, rx: 0.12, lz: 0.5, le: 1.5, lx: 0.25, lt: 1.75, lk: 2.35, rt: 1.55, rk: 2.3, headZ: 0.4, headY: s(t * 0.5) * 0.45 }),
   tapping: () => ({ hip: 0.46, lean: 0.45, rz: 0.95, re: 0.1, lz: -0.4, lx: 0.5, lt: 0.8, lk: 1, rt: -0.2, rk: 0.6, headY: 0.4 }),
-  torch: (t, p) => ({ ...walk(p, t), rz: 1.25, re: 0.35, rx: -0.05, headY: s(t * 1.1) * 0.35 }),
-  stand: (t) => ({ rz: 1.2 + s(t) * 0.05, re: 0.4, rx: -0.05, headY: s(t * 0.9) * 0.6 }),
+  torch: (t, p) => ({ ...walk(p, t), headY: s(t * 1.1) * 0.35 }),
+  stand: (t) => ({ side: s(t * 0.7) * 0.05, rz: 0.2, re: 0.25 + s(t * 1.3) * 0.08, lz: 0.05, le: 0.3, lt: 0.12, rt: -0.12, headY: s(t * 0.9) * 0.6 }),
   charge: (t, p) => ({ ...walk(p, t), lean: 0.35, lz: 1.2, rz: 1.3, le: 1.5, re: 1.4 }),
   wind: () => ({ hip: 0.52, lean: -0.15, twist: -0.8, rz: 2.4, re: 1.4, lz: 1.2, le: 0.8, lt: 0.6, lk: 0.5, rt: -0.4 }),
   aim: () => ({ hip: 0.52, lean: 0.05, rz: 1.57, re: 0, rx: -0.15, lz: 1.45, le: 0.4, lx: -0.35, lt: 0.4, lk: 0.4, rt: -0.4 }),
@@ -28,9 +48,9 @@ const OWN: Record<string, ((t: number, phase: number) => Pose) | undefined> = {
 };
 const walk = (p: number, _t: number): Pose => { const a = s(p), c = Math.cos(p); return { hip: 0.55 + Math.abs(c) * 0.012, lean: 0.07, twist: a * 0.12, lz: -a * 0.5, le: 0.35, lt: a * 0.55, rt: -a * 0.55, lk: Math.max(0, c) * 0.8, rk: Math.max(0, -c) * 0.8 }; };
 
-export type Look = { suit: string; dark: string; skin: string; kind: "devil" | "thug" | "gun" | "victim"; n?: number };
+export type Look = { suit: string; dark: string; skin: string; kind: "devil" | "thug" | "gun" | "victim"; n?: number; size?: number };
 export function makeFighter(look: Look) {
-  const { suit, dark, skin, kind, n = 0 } = look, devil = kind === "devil", big = kind === "thug" && n % 3 === 0 ? 1.2 : 1;
+  const { suit, dark, skin, kind, n = 0 } = look, devil = kind === "devil", big = look.size ?? 1;
   cast.keep = devil;
   const root = new THREE.Group(), K = () => new Kit(0), hips = joint(root, 0, 0.98, 0, K().add("cloth", dark, ball(0.17, 0.82, 0.7, 1.1), 0, 0, 0).add("cloth", devil ? "#3a0c0c" : "#222222", cyl(0.165, 0.17, 0.06, 18).scale(0.85, 1, 1.08), 0, 0.09, 0));
   const chest = K().add("cloth", suit, new THREE.CylinderGeometry(0.235, 0.155, 0.34, 18).scale(0.68, 1, 1.12), 0, 0.33, 0).add("cloth", suit, ball(0.235, 0.7, 0.42, 1.14), 0, 0.5, 0).add("cloth", suit, cyl(0.155, 0.16, 0.1, 18).scale(0.8, 1, 1.1), 0, 0.13, 0).add("skin", devil ? suit : skin, cyl(0.062, 0.075, 0.12, 12), 0.01, 0.63, 0);
@@ -53,7 +73,7 @@ export function makeFighter(look: Look) {
     const f = K().add("cloth", devil ? glove : sleeve, cyl(0.062, 0.05, 0.24, 12), 0, -0.13, 0).add("skin", glove, new RoundedBoxGeometry(0.085, 0.1, 0.075, 2, 0.03), 0, -0.29, 0);
     if (devil) f.add("metal", "#c22a1e", cyl(0.018, 0.018, 0.5, 8), 0.02, -0.29, 0, 0, 0, HALF).add("metal", "#ff6a4a", cyl(0.022, 0.022, 0.05, 8), 0.26, -0.29, 0, 0, 0, HALF);
     else if (z < 0 && kind === "gun") f.box("metal", "#222222", 0, -0.42, 0, 0.05, 0.2, 0.035).box("metal", "#222222", -0.05, -0.33, 0, 0.12, 0.05, 0.035);
-    else if (z < 0 && kind === "thug") f.add("metal", "#eeeeee", cyl(0.045, 0.028, 0.2, 10), 0, -0.4, 0);
+    else if (z < 0 && kind === "thug") f.add("wood", "#eeeeee", cyl(0.045, 0.024, 0.72, 10), 0.28, -0.3, 0, 0, 0, -HALF);
     return { up, fore: joint(up, 0, -0.3, 0, f) };
   });
   const legs = [1, -1].map((z) => {
@@ -66,10 +86,10 @@ export function makeFighter(look: Look) {
   root.scale.setScalar((devil ? 1.1 : 1.04) * big);
   const now = STAND.slice(); let phase = n; const [L, R] = arms, [LL, RL] = legs;
   return {
-    root, head, get phase() { return phase; },
-    pose(act: string, speed: number, dt: number, t: number, spin = 0, quick = 14) {
-      phase += (dt * speed * Math.PI) / (act === "run" ? 1.9 : act === "sneak" ? 0.7 : act === "climb" ? 1.1 : 0.95);
-      const own = OWN[act], to = own ? STAND.slice() : target(act, t, phase); if (own) { const o = own(t, phase); for (const k in o) to[N[k as keyof typeof N]] = o[k as keyof typeof N]!; }
+    root, head, hand: arms[1].fore, get phase() { return phase; },
+    pose(act: string, speed: number, dt: number, t: number, spin = 0, quick = 14, v = 0) {
+      phase += (dt * speed * Math.PI) / (act === "run" || act === "dash" ? 1.9 : act === "sneak" ? 0.7 : act === "haul" ? 0.9 : 0.95);
+      const own = OWN[act], to = own ? STAND.slice() : target(act, t, phase); if (own) { const o = own(t, phase, v); for (const k in o) to[N[k as keyof typeof N]] = o[k as keyof typeof N]!; }
       const k = 1 - Math.exp(-dt * quick), g = (i: number) => now[i]; for (let i = 0; i < now.length; i++) now[i] += (to[i] - now[i]) * k;
       hips.position.y = 0.98 * (g(N.hip) / 0.56) + g(N.up); hips.rotation.set(g(N.side) * 0.4, 0, -spin); body.rotation.set(g(N.side), g(N.twist), -g(N.lean)); head.rotation.set(g(N.headX), g(N.headY), g(N.headZ));
       L.up.rotation.set(-g(N.lx), 0, g(N.lz)); L.fore.rotation.z = g(N.le); R.up.rotation.set(g(N.rx), 0, g(N.rz)); R.fore.rotation.z = g(N.re);

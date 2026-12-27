@@ -3,24 +3,49 @@
 <head>
 <meta charset="utf-8">
 <title>The Devil Hears</title>
-<meta name="description" content="You are blind. The city draws itself in ink from every sound you hear. Cross the rooftops and reach three people calling for help.">
+<meta name="description" content="You are blind. The city draws itself in ink from every sound you hear. Swing across the rooftops and answer five calls for help.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>window.CITY = true;</script>
 </head>
 <body>
 <div id="words"></div>
 <div class="hud" id="hud" hidden>
-  <div class="top"><span id="time">0.0</span><span id="hearts" aria-label="Health"></span></div>
+  <div class="top"><span id="hearts" aria-label="Health"></span><span id="job" hidden><span id="time"></span><small id="jobname"></small></span></div>
+  <div id="banner" hidden><strong id="big"></strong><span id="small"></span></div>
+  <span id="combo" hidden></span>
+  <canvas id="map" width="420" height="420" aria-label="Map of what he remembers"></canvas>
   <p id="lesson" hidden></p>
 </div>
 <main id="title">
   <h1><span>The Devil</span><span>Hears</span></h1>
-  <p id="line">Three people are calling for help tonight. You can't see them. You can hear them.</p>
-  <button id="go">Enter the night</button>
-  <button id="how" aria-expanded="false" aria-controls="keys">How to play</button>
-  <dl id="keys" hidden>
-    <dt>W A S D</dt><dd>Move</dd><dt>Shift</dt><dd>Run</dd><dt>Space</dt><dd>Jump. Keep holding at a wall to climb it</dd><dt>E</dt><dd>Throw a line to the red mark</dd><dt>F or click</dt><dd>Strike</dd><dt>Q</dt><dd>Tap to hear further. So do they</dd><dt>C</dt><dd>Move silently</dd><dt>Esc</dt><dd>Pause</dd>
-  </dl>
+  <div id="home"><p id="line"></p><nav id="list"></nav></div>
+  <section id="controls" hidden>
+    <h2>Controls</h2>
+    <dl>
+      <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move. On the wire, lean into the swing</dd>
+      <dt><kbd>Shift</kbd></dt><dd>Run. Louder, and he will leap off edges</dd>
+      <dt><kbd>E</kbd></dt><dd>Hold to swing on the marked hook. Let go to fly</dd>
+      <dt><kbd>Space</kbd></dt><dd>Jump. On the wire, hold to pull yourself up</dd>
+      <dt><kbd>F</kbd> or left click</dt><dd>Strike. Hold it to stop a bomb</dd>
+      <dt><kbd>R</kbd> or right click</dt><dd>Counter, when the ring around a man closes</dd>
+      <dt><kbd>Q</kbd></dt><dd>Strike the ground to hear the whole street. So do they</dd>
+      <dt><kbd>C</kbd></dt><dd>Silent steps, on and off</dd>
+      <dt><kbd>M</kbd></dt><dd>Open the map</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Pause</dd>
+    </dl>
+  </section>
+  <section id="hears" hidden>
+    <h2>How he hears</h2>
+    <ul>
+      <li><b>Sound is sight.</b> Steps, voices, rain and bells draw the city for a moment. Silence is black.</li>
+      <li><b>He remembers.</b> Faint lines stay where he has heard. The map holds them longer, then they fade too.</li>
+      <li><b>Hearts give men away.</b> A red heartbeat is a man. It races when he has noticed you.</li>
+      <li><b>Breath comes before a blow.</b> A ring closes around a man about to hit. Counter him then. Big men block everything else.</li>
+      <li><b>From above, nobody hears you.</b> Fall on a man from a roof or off the wire and he stays down.</li>
+      <li><b>Noise cuts both ways.</b> Whatever helps you hear them helps them hear you.</li>
+    </ul>
+  </section>
+  <button id="back" hidden>Back</button>
 </main>
 <script type="module" src="/src/city/main.ts"></script>
 </body>

@@ -1,7 +1,7 @@
 // The city, built from simple shapes. All of it is grey: only sound gives it light.
 import * as THREE from "three";
-import { Chunks, ball, cyl, type Kit } from "../kit.ts";
-import { BUILDINGS, CHURCH, H, LAMPS, TOWER, W, props } from "./map.ts";
+import { Chunks, Kit as KitOf, ball, cyl, type Kit } from "../kit.ts";
+import { BUILDINGS, CABLES, CHURCH, H, LAMPS, TOWER, W, height, at, props } from "./map.ts";
 
 const HALF = Math.PI / 2, hash = (x: number, y: number) => { const v = Math.sin(x * 91.7 + y * 47.3) * 43758.5; return v - Math.floor(v); };
 const PALE = "#ffffff", MID = "#b5b5b5", GREY = "#8a8a8a", DARK = "#4a4a4a", COAL = "#262626";
@@ -64,5 +64,28 @@ export function makeCity() {
     }
   }
   for (const [x, y] of LAMPS) put(x, 0, y).add("metal", DARK, cyl(0.06, 0.1, 4.8, 8), 0, 2.4, 0).add("metal", DARK, cyl(0.2, 0.24, 0.4, 10), 0, 0.2, 0).box("metal", DARK, 0, 4.75, 0, 0.9, 0.08, 0.08).add("metal", PALE, ball(0.17), 0.42, 4.62, 0).add("metal", PALE, ball(0.17), -0.42, 4.62, 0);
+  // Cables over the streets, each with a pulley that the wire can bite
+  for (const [ax, ay, bx, by, z] of CABLES) {
+    const flat = ax !== bx, mx = (ax + bx) / 2, my = (ay + by) / 2, k = put(mx, 0, my), ends = [[ax - (flat ? 0.5 : 0), ay - (flat ? 0 : 0.5)], [bx + (flat ? 0.5 : 0), by + (flat ? 0 : 0.5)]];
+    for (const [x, y] of ends) { const g = height[at(Math.floor(x), Math.floor(y))]; if (g < z) k.box("metal", DARK, x - mx, g, y - my, 0.14, z - g + 0.3, 0.14); k.bar("metal", PALE, [x - mx, z + 0.2, y - my], [0, z, 0], 0.035, 5); }
+    k.add("metal", PALE, cyl(0.26, 0.26, 0.12, 16), 0, z - 0.15, 0, flat ? 0 : HALF, 0, flat ? HALF : 0);
+  }
   return c.build();
+}
+
+/** The getaway car. It points along x. */
+export function makeCar() {
+  const k = new KitOf(0); k.block("paint", PALE, 0, 0.3, 0, 4.3, 0.5, 1.9, 0.14).block("paint", MID, -0.2, 0.75, 0, 2.3, 0.6, 1.65, 0.16).block("paint", COAL, -0.2, 0.86, 0, 2.36, 0.34, 1.68, 0.08);
+  for (const x of [-1.35, 1.35]) for (const z of [-0.92, 0.92]) k.add("rubber", COAL, cyl(0.36, 0.36, 0.24, 16), x, 0.36, z, HALF);
+  return k.build();
+}
+export function makeBomb() {
+  const k = new KitOf(0); k.box("paint", MID, 0, 0, 0, 0.9, 0.6, 0.6); for (const z of [-0.16, 0, 0.16]) k.add("paint", PALE, cyl(0.08, 0.08, 0.7, 10), 0, 0.7, z, 0, 0, HALF);
+  return k.box("glow", "#ff3a20", 0.3, 0.62, 0, 0.12, 0.2, 0.34).build();
+}
+/** The Silence: horns on every side that shout the opposite of every sound. */
+export function makeMachine() {
+  const k = new KitOf(0); k.add("metal", DARK, cyl(0.8, 1.0, 0.5, 16), 0, 0.25, 0).add("metal", MID, cyl(0.42, 0.55, 1.7, 14), 0, 1.3, 0).add("metal", PALE, ball(0.45), 0, 2.3, 0);
+  for (let i = 0; i < 4; i++) k.place(0, 0, 0, i * HALF).add("metal", PALE, new THREE.CylinderGeometry(0.62, 0.12, 0.9, 16, 1, true), 0.85, 1.7, 0, 0, 0, -HALF).add("metal", COAL, ball(0.16), 0.75, 1.7, 0);
+  return k.build();
 }
