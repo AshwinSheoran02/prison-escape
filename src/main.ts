@@ -235,7 +235,7 @@ const INTRO = "You are blind. You see what makes a sound: footsteps, voices, mac
 if (ECHO) {
   document.body.dataset.look = "ink"; $("blurb").textContent = INTRO;
   document.querySelector(".tips")!.innerHTML = "<kbd>Space</kbd> jump <kbd>Q</kbd> tap cane <kbd>Shift</kbd> run <kbd>C</kbd> crouch <kbd>F</kbd> throw <kbd>E</kbd> use";
-  document.querySelector(".keys")!.innerHTML = [["W A S D", "Walk. Each step shows a little of the room"], ["Shift", "Run. You see further and robots hear you"], ["Space", "Jump. Reach walls and run along the top. Land on a robot to knock it out"], ["Q", "Tap your cane to see far. Loud"], ["C", "Crouch on or off. Silent, so you see almost nothing"], ["F", "Throw a can, or click. It shows where it lands"], ["E", "Hold to use a console or wake the donkey"], ["M R Esc", "Full map, restart, menu"]].map(([k, t]) => `<dt>${k.split(" ").map((q) => `<kbd>${q}</kbd>`).join(" ")}</dt><dd>${t}</dd>`).join("");
+  document.querySelector(".keys")!.innerHTML = [["W A S D", "Walk. Each step shows a little of the room"], ["Shift", "Run. You see further and robots hear you"], ["Space", "Jump. Climb walls and run along the top. Walking never falls off, running does. Land on a robot to knock it out"], ["Q", "Tap your cane to see far. Loud"], ["C", "Crouch on or off. Silent, so you see almost nothing"], ["F", "Throw a can, or click. It shows where it lands"], ["E", "Hold to use a console or wake the donkey"], ["M R Esc", "Full map, restart, menu"]].map(([k, t]) => `<dt>${k.split(" ").map((q) => `<kbd>${q}</kbd>`).join(" ")}</dt><dd>${t}</dd>`).join("");
 }
 routes(); view();
 requestAnimationFrame(frame);

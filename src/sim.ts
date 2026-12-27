@@ -190,8 +190,10 @@ export class Sim {
     if (len > 0.05) {
       const k = (Math.min(1, len) / len) * top * DT, vx = inp.mx * k, vy = inp.my * k, up = p.z > g + 0.02 ? REACH : 0.06, q = 0.24;
       const free = (x: number, y: number) => [[-q, -q], [q, -q], [-q, q], [q, q]].every(([i, j]) => this.height(x + i, y + j) <= p.z + up);
-      if (free(p.x + vx, p.y)) p.x += vx;
-      if (free(p.x, p.y + vy)) p.y += vy;
+      // Walking never takes you over an edge. Running or jumping does
+      const edge = p.z > HIGH && p.z <= g + 0.02 && p.vz === 0 && !p.run, safe = (x: number, y: number) => free(x, y) && (!edge || this.ground(x, y) > p.z - 0.5);
+      if (safe(p.x + vx, p.y)) p.x += vx;
+      if (safe(p.x, p.y + vy)) p.y += vy;
       p.dir = Math.atan2(inp.my, inp.mx); p.speed = Math.hypot(p.x - ox, p.y - oy) / DT;
     }
     g = this.ground();
