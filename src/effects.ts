@@ -3,7 +3,7 @@ import { H, T as TILE, W, at, tiles } from "./map.ts";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { ECHO, LOOK } from "./look.ts";
+import { CITY, ECHO, LOOK } from "./look.ts";
 
 // The lighting and surfaces of the beach racing game, reworked for the prison:
 // "Realistic effects": procedural noise, normal maps, roughness maps, ambient
@@ -96,6 +96,8 @@ export const fx = {
   uReflect: { value: 1 },
   uAO: { value: 1 },
   uBloom: { value: 1 },
+  // Where the hero is on screen, so walls in front of him can be cut away
+  uSeen: { value: new T.Vector3(0, 0, -1) },
 };
 
 // ---------------------------------------------------------------- noise ---
@@ -679,7 +681,7 @@ void main(){
 /** Sounds the screen can show at once. */
 export const ECHOES = 26;
 const LOOK_FRAG = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tColor,tDepth; uniform mat4 uInvProj,uCam; uniform vec2 uTexel; uniform vec3 uHero; uniform float uTime; uniform vec4 uEcho[${ECHOES}]; uniform vec2 uReach[${ECHOES}];
+varying vec2 vUv; uniform sampler2D tColor,tDepth; uniform mat4 uInvProj,uCam; uniform vec2 uTexel; uniform vec3 uHero; uniform float uTime; uniform vec4 uEcho[${ECHOES}]; uniform vec2 uReach[${ECHOES}]; uniform sampler2D uMem; uniform vec2 uMemSize; uniform float uRain;
 ${NOISE}
 vec3 P(vec2 u){ vec4 p=uInvProj*vec4(vec3(u,texture2D(tDepth,u).x)*2.-1.,1.); return p.xyz/p.w; }
 vec3 nrm(vec2 u){ vec3 a=P(u); return normalize(cross(P(u+vec2(uTexel.x,0.))-a,P(u+vec2(0.,uTexel.y))-a)); }
@@ -697,6 +699,33 @@ void main(){
   float off=abs(vUv.y-.5),r=smoothstep(.2,.55,off)*7.*uTexel.y/uTexel.y; vec3 s=c; float k=1.;
   for(int i=0;i<20;i++){ float a=float(i)*2.4,q=sqrt((float(i)+.5)/20.)*r; s+=texture2D(tColor,vUv+vec2(cos(a),sin(a))*q*uTexel).rgb; k++; }
   c=s/k; vec2 v=vUv-.5; c*=1.1-dot(v,v)*1.1;
+#elif ${CITY ? 1 : 0}
+  vec3 n=nrm(vUv),wn=normalize(mat3(uCam)*n); float e=edge(1.35),heard=0.,wave=0.;
+  for(int i=0;i<${ECHOES};i++){
+    float R=uReach[i].x,age=uEcho[i].w; if(R<=0.) continue;
+    float d=distance(w,uEcho[i].xyz),since=age-d/(R>60.?34.:22.); if(d>R||since<0.) continue;
+    float far=1.-d/R; heard=max(heard,exp(-since*uReach[i].y)*min(1.,far*2.4));
+    wave=max(wave,smoothstep(.05,0.,since)*far);
+  }
+  float me=length((w-uHero)*vec3(1.,.55,1.)); heard=max(heard,.5*smoothstep(1.9,.3,me));
+  // Rain: every drop that lands is a tiny sound of its own
+  float drop=0.;
+  if(uRain>0.&&wn.y>.6){ vec2 g=w.xz*1.7,id=floor(g); float r=fxHash(id+floor(w.y)),ph=fract(uTime*(.5+r*.5)+r*9.); vec2 q=fract(g)-.5-(fxHash2(id+floor(uTime*(.5+r*.5)+r*9.))-.5)*.6;
+    float k=length(q); drop=smoothstep(.07,0.,abs(k-ph*.42))*(1.-ph)*step(.45,r); }
+  float near=smoothstep(26.,5.,me);
+  // Memory: very light lines where he has already heard the shape of things
+  vec2 mu=(w.xz-wn.xz*.5)/uMemSize; float mem=texture2D(uMem,mu).r*step(0.,mu.x)*step(mu.x,1.)*step(0.,mu.y)*step(mu.y,1.)*near;
+  float lit=l*1.3*heard,h1=abs(fract((px.x+px.y)*.085)-.5)*2.,h2=abs(fract((px.x-px.y)*.06)-.5)*2.;
+  float ink=lit>.62?1.:lit>.4?step(.26,h1):lit>.22?step(.6,h1):lit>.08?step(.84,h1):0.;
+  vec3 paper=vec3(.95,.92,.85),night=vec3(.018,.018,.03),o=mix(night,paper,ink);
+  o+=paper*mem*(.028+.05*step(.88,h2)*smoothstep(.2,.5,l));
+  o=mix(o,mix(paper*clamp(mem*.36+heard*1.3,0.,1.),night,smoothstep(.25,.5,lit)),e);
+  o=mix(o,paper,drop*(.10+.5*heard)*near*uRain);
+  o=mix(o,paper,wave*.75*step(.5,fract((px.x-px.y)*.05)+wave*.6));
+  float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b)),keep=smoothstep(.2,.36,sat(c))*smoothstep(.05,.14,hi)*step(c.b*1.12,max(c.r,c.g));
+  if(me<1.35){ // the only colour in the city is his
+    float red=smoothstep(.22,.4,sat(c))*step(c.b*1.05,c.r); vec3 q=c*((floor(l*5.)+.8)/5./max(l,.03))*1.25; c=mix(o,mix(min(q,1.),night,e*.8),red);
+  } else { vec3 hot=(c-lo)/max(hi-lo,.001)*vec3(.98,.82,.7)+vec3(0.,.08,.08); c=mix(o,hot,keep*(1.-e*.5)); }
 #elif ${ECHO ? 1 : 0}
   float e=edge(1.5),keep=smoothstep(.2,.36,sat(c))*smoothstep(.06,.16,max(c.r,c.g))*step(c.b*1.12,max(c.r,c.g)),heard=0.,wave=0.;
   // Every sound is a growing ball. What it touches is drawn, then fades from memory
@@ -753,6 +782,10 @@ export class Pipeline {
   /** Where each sound started, how old it is and how far it carries. */
   echo = Array.from({ length: ECHOES }, () => new T.Vector4(0, 0, 0, 99));
   reach = Array.from({ length: ECHOES }, () => new T.Vector2());
+  /** What he remembers, one value for each square metre, and the size of that map. */
+  memory: T.Texture | null = null;
+  memorySize = new T.Vector2(1, 1);
+  rain = 0;
   private frames = 0;
   private times: number[] = [];
   private strikes = 0;
@@ -768,6 +801,9 @@ export class Pipeline {
     uCam: { value: new T.Matrix4() },
     uEcho: { value: [] as T.Vector4[] },
     uReach: { value: [] as T.Vector2[] },
+    uMem: { value: null as T.Texture | null },
+    uMemSize: { value: new T.Vector2(1, 1) },
+    uRain: { value: 0 },
   };
   private halfQuad = this.quad(HALF_FRAG);
   private mixQuad = this.quad(MIX_FRAG);
@@ -907,7 +943,7 @@ export class Pipeline {
     fx.uTime.value = time;
     c.updateMatrixWorld();
     r.shadowMap.needsUpdate = true; // once per frame, shared by both views
-    this.renderMirror();
+    if (!LOOK) this.renderMirror();
     r.setRenderTarget(this.main);
     r.render(this.scene, c);
     u.tDepth.value = this.main.depthTexture;
@@ -928,7 +964,7 @@ export class Pipeline {
     if (LOOK) {
       this.output.render(r, this.shown, this.mixed, 0, false);
       u.tColor.value = this.shown.texture;
-      u.uHero.value.copy(this.hero); u.uEcho.value = this.echo; u.uReach.value = this.reach; u.uCam.value.copy(c.matrixWorld);
+      u.uHero.value.copy(this.hero); u.uEcho.value = this.echo; u.uReach.value = this.reach; u.uMem.value = this.memory; u.uMemSize.value.copy(this.memorySize); u.uRain.value = this.rain; u.uCam.value.copy(c.matrixWorld);
       u.uTexel.value.set(1 / this.main.width, 1 / this.main.height);
       r.setRenderTarget(null);
       (this.lookQuad ??= this.quad(LOOK_FRAG)).render(r);
@@ -981,12 +1017,17 @@ export function beamMaterial() {
 
 /** Cartoon paint: light falls in three clear steps, with the same soft shadows and
  *  a bright rim where a shape turns away from the camera. */
+const CUT = /* glsl */ `
+{ vec2 a=vViewPosition.xy/vViewPosition.z,b=uSeen.xy/uSeen.z; float r=length(a-b);
+  if(uSeen.z>0.&&vViewPosition.z<uSeen.z-1.2&&r<.105+.02*sin(gl_FragCoord.x*.9)*sin(gl_FragCoord.y*.9)) discard; }
+`;
 export function toonMaterial() {
   const steps = new T.DataTexture(new Uint8Array([120, 185, 232, 255]), 4, 1, T.RedFormat);
   steps.needsUpdate = true;
   const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: steps });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, fx);
+    if (CITY) sh.fragmentShader = sh.fragmentShader.replace("void main() {", "uniform vec3 uSeen;\nvoid main() {\n" + CUT);
     sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", "outgoingLight+=diffuseColor.rgb*pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.)*.55;\n#include <opaque_fragment>");
   };
   return m;

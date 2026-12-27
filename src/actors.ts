@@ -23,10 +23,10 @@ export const HERO: Look = { suit: "#ff7a1a", trim: "#e25a08", skin: "#f2b48a", h
 export const inmateLook = (i: number): Look => ({ suit: i % 2 ? "#6f9bee" : "#7fa9f5", trim: "#4a72c8", skin: ["#f2b48a", "#8d5a3c", "#ffd3ae", "#c68458", "#6e4530"][i % 5], hair: ["#2c1d18", "#7a4a26", "#e0b04a", "#1d1a24", "#a83e22"][(i * 3) % 5], top: (["cap", "mop", "bald", "beard", "tuft"] as const)[(i * 7) % 5], size: 0.94 + ((i * 37) % 13) / 100 });
 
 // A pose is a list of numbers, so any pose can melt into any other.
-const N = { hip: 0, lean: 1, twist: 2, side: 3, headY: 4, headZ: 5, headX: 6, lz: 7, lx: 8, le: 9, rz: 10, rx: 11, re: 12, lt: 13, lk: 14, rt: 15, rk: 16, up: 17 };
-const STAND = [0.56, 0, 0, 0, 0, 0, 0, 0.05, 0.16, 0.25, 0.05, 0.16, 0.25, 0, 0, 0, 0, 0];
+export const N = { hip: 0, lean: 1, twist: 2, side: 3, headY: 4, headZ: 5, headX: 6, lz: 7, lx: 8, le: 9, rz: 10, rx: 11, re: 12, lt: 13, lk: 14, rt: 15, rk: 16, up: 17 };
+export const STAND = [0.56, 0, 0, 0, 0, 0, 0, 0.05, 0.16, 0.25, 0.05, 0.16, 0.25, 0, 0, 0, 0, 0];
 
-function target(act: string, t: number, phase: number): number[] {
+export function target(act: string, t: number, phase: number): number[] {
   const p = STAND.slice(), s = Math.sin, set = (o: Partial<Record<keyof typeof N, number>>) => { for (const k in o) p[N[k as keyof typeof N]] = o[k as keyof typeof N]!; };
   const breath = s(t * 2.4); p[N.hip] += breath * 0.012; p[N.lx] += breath * 0.03; p[N.rx] += breath * 0.03;
   const sit = () => set({ hip: 0.5, lt: 1.45, rt: 1.45, lk: 1.4, rk: 1.4 });
