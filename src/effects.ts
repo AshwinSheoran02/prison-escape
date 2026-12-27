@@ -679,7 +679,7 @@ const agent = navigator.userAgent;
 export const PHONE = /iPhone|iPad|iPod|Android/i.test(agent);
 export class Pipeline {
   adaptive = true;
-  private scale = Math.min(devicePixelRatio, PHONE ? 1.5 : 1.75);
+  private scale = Math.min(devicePixelRatio, PHONE ? 1.25 : 1.5);
   private main: T.WebGLRenderTarget;
   private half: T.WebGLRenderTarget;
   private mixed: T.WebGLRenderTarget;
