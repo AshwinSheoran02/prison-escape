@@ -121,7 +121,7 @@ function banner(big: string, small: string, time = 2.6) { $("big").textContent =
 const spots = (): Pos[] => [sim.p, ...sim.men].map((o) => ({ x: o.x, y: o.y, z: o.z, dir: o.dir }));
 let a0 = spots(), a1 = a0, acc = 0, last = performance.now(), frames = 0, slow = 0, hud = "";
 function snap() { a0 = a1 = spots(); acc = 0; }
-const mix = (i: number, k: number): Pos => { const a = a0[i], b = a1[i]; if (Math.hypot(a.x - b.x, a.y - b.y) > 3) return b; return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, dir: a.dir + angDiff(b.dir, a.dir) * k }; };
+const mix = (i: number, k: number): Pos => { const a = a0[i], b = a1[i]; if (!a || Math.hypot(a.x - b.x, a.y - b.y) > 3) return b; return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, dir: a.dir + angDiff(b.dir, a.dir) * k }; };
 function heard() {
   view.events(sim); const p = sim.p;
   for (const e of sim.events) {
