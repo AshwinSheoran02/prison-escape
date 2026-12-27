@@ -66,7 +66,7 @@ export const JOBS: Job[] = [
   { kind: "mugging", name: "Mugging", brief: "A woman is cornered on the street", done: "Mina gets home tonight", x: 45.5, y: 25.4, time: 90, men: [{ x: 43.8, y: 24.2 }, { x: 47.2, y: 24 }] },
   { kind: "bomb", name: "Bomb", brief: "Follow the ticking and stop it", done: "The ticking stops", x: 71.5, y: 30.5, time: 80, men: [{ x: 71.5, y: 27, to: [71.5, 24.5] }, { x: 71.5, y: 34.5, to: [66, 34.5] }, { x: 68, y: 34.4, kind: "heavy" }] },
   { kind: "hostage", name: "Hostage", brief: "They will hurt him if they hear you coming", done: "Dr. Rao is safe", x: 41.5, y: 60.5, time: 110, men: [{ x: 37.5, y: 58.5, to: [37.5, 61] }, { x: 46.5, y: 60.5, to: [50, 60.5] }, { x: 44.5, y: 58.6, kind: "gun" }, { x: 39, y: 60.5, kind: "heavy" }] },
-  { kind: "car", name: "Getaway", brief: "She is in the car. Land on its roof", done: "The car is stopped", x: 29, y: 30, time: 130, men: [] },
+  { kind: "car", name: "Getaway", brief: "She is in the car. Throw your line to its roof with E", done: "The car is stopped", x: 29, y: 30, time: 130, men: [] },
   { kind: "machine", name: "The Silence", brief: "A machine on the church drowns out the city. Go by memory", done: "The city can be heard again", x: 41, y: 35, time: 200, men: [{ x: 38.5, y: 33.5 }, { x: 46, y: 33 }, { x: 46, y: 37.5, kind: "heavy" }, { x: 41.5, y: 37.3, kind: "boss" }] },
 ];
 /** Others walk the streets all night. */

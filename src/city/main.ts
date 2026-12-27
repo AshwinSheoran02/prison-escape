@@ -29,9 +29,9 @@ function items(): Item[] {
 function open(name: string) { page = name; $("home").hidden = !!name; for (const id of ["controls", "hears"]) $(id).hidden = id !== name; $("back").hidden = !name; $("title").classList.toggle("reading", !!name); if (name) $("back").focus(); else show(); }
 function show() { $("list").replaceChildren(...items().map(([name, act]) => { const b = document.createElement("button"); b.textContent = name; b.onclick = act; b.onpointerenter = () => b.focus(); return b; })); ($("list").firstElementChild as HTMLElement).focus(); }
 function title(line: string) { menu = true; $("title").hidden = false; $("title").classList.toggle("paused", paused); $("hud").hidden = true; $("line").textContent = line; for (const w of words.splice(0)) w.el.remove(); hush(true); open(""); }
-function resume() { paused = false; menu = false; $("title").hidden = true; $("hud").hidden = false; (document.activeElement as HTMLElement | null)?.blur(); snap(); startRain(); hush(false); }
+function resume() { paused = false; menu = false; $("title").hidden = true; $("hud").hidden = false; (document.activeElement as HTMLElement | null)?.blur(); snap(); startRain(); hush(false); grab(); }
 function begin(training: boolean) {
-  sim = new Sim(training); if (training) { Object.assign(sim.p, { x: 29, y: 61, z: 0, peak: 0, dir: -Math.PI / 2 }); } view.reset(); done = since = lesson = 0; sneak = false; swung = 0; got = false; banner("", ""); resume();
+  sim = new Sim(training); if (training) { Object.assign(sim.p, { x: 29, y: 61, z: 0, peak: 0, dir: -Math.PI / 2 }); } view.reset(); done = since = lesson = 0; sneak = false; swung = 0; got = false; yaw = sim.p.dir; pitch = 0.36; rested = 9; banner("", ""); resume();
 }
 $("back").onclick = () => open("");
 
@@ -50,11 +50,24 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyQ") once.tap = 0.1; if (e.code === "KeyF" || e.code === "KeyJ") once.strike = 0.15; if (e.code === "KeyR" || e.code === "KeyK") once.counter = 0.1;
   if (e.code === "KeyM" || e.code === "Tab") mapOpen = !mapOpen;
   if (e.code === "KeyC") sneak = !sneak; if (e.code.startsWith("Shift")) sneak = false;
-  if (e.code === "Escape") { paused = true; keys.clear(); title("The rain keeps falling. They are still calling."); }
+  if (e.code === "Escape" || e.code === "KeyP") pause();
 });
 addEventListener("keyup", (e) => keys.delete(e.code)); addEventListener("blur", () => keys.clear());
 addEventListener("contextmenu", (e) => { if (!menu) e.preventDefault(); });
-view.el.addEventListener("pointerdown", (e) => { if (!menu) { if (e.button === 2) once.counter = 0.1; else once.strike = 0.15; } });
+view.el.addEventListener("pointerdown", (e) => { if (!menu) { if (!document.pointerLockElement) grab(); if (e.button === 2) once.counter = 0.1; else once.strike = 0.15; } });
+
+// ---- Looking round: the mouse turns the view, and it swings back behind him when the mouse rests ----
+let yaw = 0, pitch = 0.36, rested = 9;
+addEventListener("mousemove", (e) => { if (menu || document.pointerLockElement !== view.el) return; yaw += e.movementX * 0.0032; pitch = Math.max(0.02, Math.min(1.1, pitch + e.movementY * 0.0024)); rested = 0; });
+document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && !menu && locked) pause(); locked = !!document.pointerLockElement; });
+let locked = false;
+const grab = () => { try { void (view.el.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* the page still plays with keys alone */ } };
+function pause() { paused = true; keys.clear(); title("The rain keeps falling. They are still calling."); if (document.pointerLockElement) document.exitPointerLock(); }
+function follow(dt: number) {
+  rested += dt; const p = sim.p, v = Math.hypot(p.vx, p.vy); if (rested < 1 || v < 1 || sim.danger) return;
+  const off = angDiff(Math.atan2(p.vy, p.vx), yaw); if (Math.abs(off) > 2.5) return; // running towards us: leave the view alone
+  yaw += off * Math.min(1, dt * (sim.wire || !p.onGround ? 2.4 : 1.3)); if (rested > 2.5) pitch += (0.36 - pitch) * Math.min(1, dt);
+}
 
 // ---- Comic lettering ----
 type Word = { el: HTMLElement; x: number; y: number; z: number; age: number; life: number; size: number; tilt: number };
@@ -74,7 +87,7 @@ function letters(dt: number, now: number) {
   const p = sim.p, job = sim.current(), goal = menu ? null : where(), pin = (g: typeof call, x: number, y: number, z: number, k = 1) => { const q = view.project(x, y, z); g.el.hidden = q.back; g.el.style.transform = `translate(${q.x}px,${q.y}px) translate(-50%,-50%) scale(${k})`; };
   call.el.hidden = !goal || Math.hypot(goal.x - p.x, goal.y - p.y) < 3.5; view.guide = goal;
   if (goal) {
-    const q = view.project(goal.x, goal.y, goal.z + 2.6), d = Math.hypot(goal.x - p.x, goal.y - p.y), pad = 80, cx = innerWidth / 2, cy = innerHeight / 2, a = Math.atan2(goal.y - p.y, goal.x - p.x); let { x, y } = q, out = false;
+    const q = view.project(goal.x, goal.y, goal.z + 2.6), d = Math.hypot(goal.x - p.x, goal.y - p.y), pad = 80, cx = innerWidth / 2, cy = innerHeight / 2, a = Math.atan2(goal.y - p.y, goal.x - p.x) - yaw - Math.PI / 2; let { x, y } = q, out = false;
     if (q.back || x < pad || y < 80 || x > innerWidth - pad || y > innerHeight - 150) { out = true; const dx = Math.cos(a), dy = Math.sin(a), k = Math.min((cx - pad) / Math.max(0.01, Math.abs(dx)), (cy - 150) / Math.max(0.01, Math.abs(dy))); x = cx + dx * k; y = cy + dy * k; }
     const beat = Math.max(0, 1 - (now % 2.2) / 0.5), rise = goal.z - p.z; call.el.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) scale(${1 + beat * 0.25})`; call.el.classList.toggle("out", out); call.el.style.setProperty("--a", `${a}rad`);
     call.set(job ? CRY[job.kind] : "This way", `${Math.round(d)} m${rise > 2 ? ", up" : rise < -2 ? ", down" : ""}`);
@@ -99,9 +112,9 @@ const did = (t: string) => sim.events.some((e) => e.type === t);
 let swung = 0, got = false;
 const LESSON: [string, () => boolean][] = [
   ["You only see what you hear. Press Q to strike the ground and hear the street", () => did("tap")],
-  ["Run with W and Shift. When a red hook shows an E, hold E to swing on it", () => did("wire")],
-  ["Let go of E as you swing upward, then catch the next hook. Do it three times", () => swung >= 3],
-  ["To get onto a roof, hold E on its edge, then hold Space to pull yourself up", () => sim.p.onGround && sim.p.z > 3.5],
+  ["Hold W and Shift to run, then press Space. Keep Shift held and he swings by himself", () => sim.wire?.kind === "swing"],
+  ["Keep Shift held and steer with A and D or the mouse. Let go of Shift to land", () => swung >= 3 && sim.p.onGround],
+  ["Look at a roof edge and press E to zip up to it. Or run at a wall in mid air", () => sim.p.onGround && sim.p.z > 3.5],
   ["He breathes in before he hits. When the ring turns red and closes, press R", () => did("counter")],
   ["He is off balance. Press F to finish him", () => did("ko")],
 ];
@@ -141,7 +154,8 @@ function frame(ms: number) {
     acc += dt * (slow > 0 ? 0.22 : 1);
     while (acc >= DT) {
       acc -= DT; since += DT; const on = (...c: string[]) => +c.some((k) => keys.has(k)); a0 = a1;
-      sim.step({ mx: on("KeyD", "ArrowRight") - on("KeyA", "ArrowLeft"), my: on("KeyS", "ArrowDown") - on("KeyW", "ArrowUp"), run: !!on("ShiftLeft", "ShiftRight"), sneak, jump: once.jump > 0, hold: !!on("Space"), tap: once.tap > 0, strike: once.strike > 0, counter: once.counter > 0, wire: !!on("KeyE"), use: !!on("KeyF") });
+      const fx = on("KeyW", "ArrowUp") - on("KeyS", "ArrowDown"), sx = on("KeyD", "ArrowRight") - on("KeyA", "ArrowLeft"), cy = Math.cos(yaw), sy = Math.sin(yaw); follow(DT);
+      sim.step({ mx: fx * cy - sx * sy, my: fx * sy + sx * cy, run: !!on("ShiftLeft", "ShiftRight"), sneak, jump: once.jump > 0, hold: !!on("Space"), tap: once.tap > 0, strike: once.strike > 0, counter: once.counter > 0, wire: !!on("KeyE"), use: !!on("KeyF") });
       if (did("jump")) once.jump = 0; if (did("swing")) once.strike = 0; if (did("counter") || sim.p.counter > 0) once.counter = 0; if (did("tap")) once.tap = 0;
       for (const k of ["jump", "tap", "strike", "counter"] as const) once[k] = Math.max(0, once[k] - DT);
       a1 = spots(); heard(); if (sim.training) teach(); if (sim.over) break;
@@ -150,7 +164,7 @@ function frame(ms: number) {
     if (sim.training && lesson >= LESSON.length && (done += dt) > 3.2) { title("You are ready. Five calls are waiting."); }
   }
   const k = Math.min(1, acc / DT);
-  view.draw({ sim, now, dt, menu, player: mix(0, k), men: sim.men.map((_, i) => mix(i + 1, k)) });
+  view.draw({ sim, now, dt, menu, player: mix(0, k), men: sim.men.map((_, i) => mix(i + 1, k)), yaw, pitch });
   letters(dt, now);
   if (!menu) {
     const h = `${sim.p.hp}`; if (h !== hud) { hud = h; $("hearts").innerHTML = [1, 2, 3, 4].map((n) => `<i class="${n > sim.p.hp ? "lost" : ""}"></i>`).join(""); }
@@ -159,10 +173,10 @@ function frame(ms: number) {
     $("combo").hidden = sim.p.combo < 2; put("combo", `${sim.p.combo} hits`);
     $("lesson").hidden = !sim.training; if (sim.training) put("lesson", LESSON[lesson]?.[0] ?? "That is everything. The rest is timing");
     const el = $("map") as HTMLCanvasElement; if (el.classList.contains("big") !== mapOpen) { el.classList.toggle("big", mapOpen); el.width = mapOpen ? 1050 : 420; el.height = mapOpen ? 800 : 420; }
-    drawMap(sim, view.known, dt, where(), (i) => { const m = sim.men[i], d = Math.hypot(m.x - sim.p.x, m.y - sim.p.y); return d > 26 ? 0 : 1 - ((now * 0.9 + i * 0.37) % 1) * 0.6; });
+    drawMap(sim, view.known, dt, where(), (i) => { const m = sim.men[i], d = Math.hypot(m.x - sim.p.x, m.y - sim.p.y); return d > 26 ? 0 : 1 - ((now * 0.9 + i * 0.37) % 1) * 0.6; }, yaw);
   }
   frames++; requestAnimationFrame(frame);
 }
 volume(loud); title("Five calls tonight. You can't see any of it. You can hear all of it.");
 requestAnimationFrame(frame);
-if (import.meta.env.DEV) Object.assign(window, { __game: { get sim() { return sim; }, begin, get lesson() { return lesson; }, get frames() { return frames; } } });
+if (import.meta.env.DEV) Object.assign(window, { __game: { get sim() { return sim; }, begin, get lesson() { return lesson; }, face(a: number) { yaw = a; rested = 9; }, get frames() { return frames; } } });

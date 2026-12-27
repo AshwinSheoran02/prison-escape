@@ -19,7 +19,11 @@ export class Sim {
   t = 0; ticks = 0; over = false; training: boolean;
   p = { x: START.x, y: START.y, z: ground1(START.x, START.y), vx: 0, vy: 0, vz: 0, peak: 0, dir: 0.4, speed: 0, sneak: false, run: false, onGround: true, wall: 0, hp: 4, safe: 0, hurt: 0, strike: 0, counter: 0, combo: 0, comboT: 0, riding: false };
   vault: { t: number; sx: number; sy: number; sz: number; x: number; y: number; z: number } | null = null;
-  wire: { h: Hook; len: number } | null = null;
+  /** The line he is on. A swing hangs from a point ahead of him, a zip pulls him straight to a hook, a haul runs him up a wall. */
+  wire: { kind: "swing" | "zip" | "haul"; h: Hook; len: number; t: number; side: number } | null = null;
+  /** The roof of the getaway car can take the line too. */
+  readonly carHook: Hook = { x: 0, y: 0, z: 1.3, free: false };
+  private flown = 0; private side = 1;
   men: Man[] = []; events: Ev[] = [];
   job = -1; clock = 0; rest = 2.5; hold = 0; car = { x: 29, y: 30, dir: 0, s: 12, v: 0, hp: 4 }; machine = 0; fails = 0; danger = 0;
   private stepGap = 0; private tapGap = 0; private back = { x: START.x, y: START.y }; private tickGap = 0; private wasWire = false;
@@ -49,8 +53,9 @@ export class Sim {
   /** The hook his wire would find now: ahead of him and above him. */
   hook() {
     const p = this.p, face = p.dir; let best: Hook | null = null, score = Infinity;
+    if (this.current()?.kind === "car" && !p.riding && this.car.hp > 0) { const c = this.carHook, d = Math.hypot(c.x - p.x, c.y - p.y); if (d > 2.5 && d < 22 && Math.abs(angDiff(Math.atan2(c.y - p.y, c.x - p.x), face)) < 1.1 && this.clear(p.x, p.y, p.z + HAND, c.x, c.y, c.z + 0.1, 2.5)) return c; }
     for (const h of HOOKS) {
-      const dx = h.x - p.x, dy = h.y - p.y, flat = Math.hypot(dx, dy), up = h.z - p.z, d = Math.hypot(flat, up); if (up < 2.4 || d > 21 || (h.free && flat < 1)) continue;
+      const dx = h.x - p.x, dy = h.y - p.y, flat = Math.hypot(dx, dy), up = h.z - p.z, d = Math.hypot(flat, up); if (up < 1.5 || d > 24 || (h.free && flat < 1)) continue;
       const off = Math.abs(angDiff(Math.atan2(dy, dx), face)); if (off > 0.95 && (h.free || flat > 2.5)) continue; // flat against a wall, the edge above him always counts
       if (!this.clear(p.x, p.y, p.z + HAND, h.x, h.y, h.z + 0.05, 1.1)) continue;
       const s = off * 9 + Math.abs(d - 11) * 0.5 - (h.free && (!p.onGround || p.speed > 5) ? 3.5 : 0); if (s < score) { score = s; best = h; }
@@ -102,7 +107,7 @@ export class Sim {
   private drive() {
     const c = this.car, p = this.p, want = c.hp > 0 ? (p.riding ? 7.5 : 6.4) : 0; c.v += (want - c.v) * DT * 1.5; c.s = (c.s + c.v * DT) % loopLength;
     let s = c.s, i = 0; const seg = (n: number) => Math.hypot(LOOP[(n + 1) % 4][0] - LOOP[n][0], LOOP[(n + 1) % 4][1] - LOOP[n][1]); while (s > seg(i)) { s -= seg(i); i++; }
-    const a = LOOP[i], b = LOOP[(i + 1) % 4], k = s / seg(i), ox = c.x, oy = c.y; c.x = a[0] + (b[0] - a[0]) * k; c.y = a[1] + (b[1] - a[1]) * k; c.dir += angDiff(Math.atan2(b[1] - a[1], b[0] - a[0]), c.dir) * Math.min(1, DT * 7);
+    const a = LOOP[i], b = LOOP[(i + 1) % 4], k = s / seg(i), ox = c.x, oy = c.y; c.x = a[0] + (b[0] - a[0]) * k; c.y = a[1] + (b[1] - a[1]) * k; Object.assign(this.carHook, { x: c.x, y: c.y }); c.dir += angDiff(Math.atan2(b[1] - a[1], b[0] - a[0]), c.dir) * Math.min(1, DT * 7);
     this.tickGap -= DT; if (this.tickGap <= 0 && c.v > 1) { this.tickGap = 0.3; this.noise(c.x, c.y, 0.6, 10, 0); }
     const dx = p.x - c.x, dy = p.y - c.y, along = dx * Math.cos(c.dir) + dy * Math.sin(c.dir), side = -dx * Math.sin(c.dir) + dy * Math.cos(c.dir), over = Math.abs(along) < 2.3 && Math.abs(side) < 1.25;
     if (p.riding) {
@@ -110,7 +115,7 @@ export class Sim {
       if (Math.hypot(p.x - c.x, p.y - c.y) > 1.5) { p.x = c.x; p.y = c.y; }
       if (c.hp <= 0 && c.v < 0.6) this.solved();
     } else if (over && p.vz < 0 && p.z < 1.9 && p.z > 0.7 && !this.wire) { p.riding = true; p.x = c.x; p.y = c.y; p.vx = p.vy = p.vz = 0; this.ev("land", p, 3); this.noise(p.x, p.y, 1.4, 16, 0); }
-    else if (over && p.z < 1 && c.v > 3) { this.hurt(); p.vx = Math.cos(c.dir + 1.2) * 7; p.vy = Math.sin(c.dir + 1.2) * 7; }
+    else if (over && p.z < 1 && c.v > 3 && !this.wire) { this.hurt(); p.vx = Math.cos(c.dir + 1.2) * 7; p.vy = Math.sin(c.dir + 1.2) * 7; }
   }
 
   // -------------------------------------------------------------- the hero ---
@@ -128,7 +133,7 @@ export class Sim {
       if (!ax && !ay) continue;
       if (this.free(p.x + ax, p.y + ay, p.onGround ? 0.55 : 0.12)) { p.x += ax; p.y += ay; continue; }
       const sx = Math.sign(ax) * 0.75, sy = Math.sign(ay) * 0.75, top = this.ground(p.x + sx, p.y + sy), rise = top - p.z;
-      if (!this.vault && rise > 0.1 && rise <= (p.onGround ? 1.45 : REACH) && (!p.onGround || p.run) && ground1(p.x + sx, p.y + sy) < 99 && this.ground(p.x + sx, p.y + sy) <= top) { this.vault = { t: 0, sx: p.x, sy: p.y, sz: p.z, x: p.x + sx, y: p.y + sy, z: top }; this.wire = null; this.ev("vault"); this.noise(p.x, p.y, top, 7, 1.5); return true; }
+      if (!this.vault && rise > 0.1 && rise <= (p.onGround ? 1.45 : REACH) && (!p.onGround || p.run || (rise <= 1.1 && !p.sneak)) && ground1(p.x + sx, p.y + sy) < 99 && this.ground(p.x + sx, p.y + sy) <= top) { this.vault = { t: 0, sx: p.x, sy: p.y, sz: p.z, x: p.x + sx, y: p.y + sy, z: top }; this.wire = null; this.ev("vault"); this.noise(p.x, p.y, top, 7, 1.5); return true; }
       hit = true; p.wall = 0.15; if (ax) p.vx = 0; else p.vy = 0;
     }
     return hit;
@@ -143,42 +148,71 @@ export class Sim {
     if (inp.counter && p.counter <= 0) this.counter();
     const press = !!inp.wire && !this.wasWire; this.wasWire = !!inp.wire;
     if (p.riding) { p.speed = 0; if (inp.jump) { p.riding = false; p.vz = LEAP; p.onGround = false; p.vx = Math.cos(this.car.dir) * 5; p.vy = Math.sin(this.car.dir) * 5; } return; }
-    // The wire bites while the key is held
-    if (press && !this.wire) { const h = this.hook(); if (h) { this.wire = { h, len: Math.hypot(h.x - p.x, h.y - p.y, h.z + (h.free ? 0 : 1.4) - p.z - HAND) }; this.ev("wire", h); this.noise(h.x, h.y, h.z, 9, 4); if (p.onGround) { p.vz = 4.5; p.onGround = false; p.z += 0.03; } } }
-    if (this.wire && !inp.wire) { this.wire = null; if (p.vz > -3) p.vz += 2.4; this.ev("let"); }
+    // One press throws a line to the marked edge and pulls him there
+    if (press && this.wire?.kind !== "zip") { const h = this.hook(); if (h) { this.wire = { kind: "zip", h, len: 0, t: 0, side: 1 }; p.onGround = false; p.vz = Math.max(p.vz, 3); p.z += 0.03; p.dir = Math.atan2(h.y - p.y, h.x - p.x); this.ev("wire", h); this.noise(h.x, h.y, h.z, 9, 4); } }
+    this.flown = p.onGround ? 0 : this.flown + DT;
 
     let g = this.ground();
-    if (inp.jump && p.onGround) { p.vz = LEAP; p.onGround = false; p.peak = p.z; this.ev("jump"); }
+    if (inp.jump && p.onGround) { p.vz = p.run ? LEAP + 2.2 : LEAP; p.onGround = false; p.peak = p.z; this.ev("jump"); }
     if (p.onGround) {
       const top = (p.sneak ? SPEED.sneak : p.run ? SPEED.run : SPEED.walk) * (p.strike > 0.1 || p.counter > 0.1 ? 0.25 : 1), k = Math.min(1, DT * 13); p.vx += (mx * top - p.vx) * k; p.vy += (my * top - p.vy) * k;
       // Walking stops at a ledge. Running does not
       if (!p.run) { if (this.ground(p.x + p.vx * DT * 3, p.y) < p.z - 1.6) p.vx = 0; if (this.ground(p.x, p.y + p.vy * DT * 3) < p.z - 1.6) p.vy = 0; }
-    } else {
-      const push = this.wire ? 11 : 9, cap = Math.max(SPEED.run, Math.hypot(p.vx, p.vy)); p.vx += mx * push * DT; p.vy += my * push * DT; const s = Math.hypot(p.vx, p.vy); if (s > cap && !this.wire) { p.vx *= cap / s; p.vy *= cap / s; }
-      p.vz = Math.max(-24, p.vz - GRAVITY * DT);
+    } else if (!this.wire) {
+      // In the air he steers. With the run key up he slows down, so that he can land where he wants
+      const push = p.run ? 14 : 20, cap = Math.max(p.run ? SPEED.run : 5, Math.hypot(p.vx, p.vy) - (p.run ? 0.5 : 9) * DT); p.vx += mx * push * DT; p.vy += my * push * DT; if (!p.run && len < 0.05) { p.vx *= 1 - 1.6 * DT; p.vy *= 1 - 1.6 * DT; } const s = Math.hypot(p.vx, p.vy); if (s > cap) { p.vx *= cap / s; p.vy *= cap / s; }
+      p.vz = Math.max(-24, p.vz - GRAVITY * DT * (p.run && p.vz > 0 ? 0.72 : 1));
+      if (p.run && this.flown > 0.22 && p.vz < 0.5) this.swing(mx, my, len);
     }
-    const ox = p.x, oy = p.y; this.go(p.vx * DT, p.vy * DT); if (this.vault) return;
+    const ox = p.x, oy = p.y; if (this.wire) this.ride(inp, mx, my, len); else this.go(p.vx * DT, p.vy * DT); if (this.vault) return;
     if (!p.onGround) p.z += p.vz * DT;
-    if (this.wire) {
-      const w = this.wire, h = w.h; const low = w.len > Math.max(2, h.z - HAND - this.ground(h.x, h.y) - 1.1); // it shortens by itself to keep his feet off the street
-      w.len = Math.max(h.free ? 1.6 : 0.2, w.len - DT * (inp.hold ? 5 : low ? 9 : 0.4));
-      const dx = h.x - p.x, dy = h.y - p.y, dz = h.z + (h.free ? 0 : 1.4) - p.z - HAND, d = Math.hypot(dx, dy, dz);
-      if (d > w.len) { // taut: pull him back to the arc and take away the speed that points outwards
-        const nx = dx / d, ny = dy / d, nz = dz / d, e = d - w.len; p.z += nz * e; this.go(nx * e, ny * e); if (this.vault) return;
-        const out = p.vx * nx + p.vy * ny + p.vz * nz; if (out < 0) { p.vx -= nx * out; p.vy -= ny * out; p.vz -= nz * out; } if (inp.hold && p.wall > 0) p.vz = Math.max(p.vz, 5);
-      }
-      const drag = 1 - DT * 0.12; p.vx *= drag; p.vy *= drag; p.vz *= drag; const v = Math.hypot(p.vx, p.vy, p.vz); if (v > 17) { p.vx *= 17 / v; p.vy *= 17 / v; p.vz *= 17 / v; }
-    }
+    // Meeting a wall at speed: the line catches the edge above and he runs straight up
+    if (!p.onGround && p.run && p.wall > 0 && this.wire?.kind !== "haul" && len > 0.05) { const a = Math.atan2(my, mx), x = p.x + Math.cos(a) * 0.8, y = p.y + Math.sin(a) * 0.8, top = ground1(x, y); if (top < 99 && top - p.z > 0.5) { this.wire = { kind: "haul", h: { x, y, z: top, free: false }, len: 0, t: 0, side: 1 }; this.ev("wire", { x, y, z: top }); } }
     p.speed = Math.hypot(p.x - ox, p.y - oy) / DT; g = this.ground(); p.peak = Math.max(p.peak, p.z);
     if (!p.onGround) {
-      if (p.vz < 0) for (const m of this.men) if (m.mode !== "down" && p.peak - m.z > 2.6 && Math.abs(p.z - m.z - 1.3) < 0.7 && Math.hypot(m.x - p.x, m.y - p.y) < 1.3) { this.knock(m, 4); this.wire = null; p.vz = 4.4; p.peak = p.z; break; }
+      if (p.vz < 0) for (const m of this.men) if (m.mode !== "down" && !this.wire && p.peak - m.z > 2.6 && Math.abs(p.z - m.z - 1.3) < 0.7 && Math.hypot(m.x - p.x, m.y - p.y) < 1.3) { this.knock(m, 4); this.wire = null; p.vz = 4.4; p.peak = p.z; break; }
       if (p.z <= g && p.vz <= 0) {
-        const fall = p.peak - g; p.z = g; p.vz = 0; p.peak = g; p.onGround = true;
+        const fall = p.peak - g; this.wire = null; p.z = g; p.vz = 0; p.peak = g; p.onGround = true;
         if (fall > 0.4) { this.ev("land", p, fall); this.noise(p.x, p.y, p.z + 0.1, 8 + Math.min(12, fall * 2), p.sneak ? 0 : Math.min(8, 1 + fall * 0.8)); }
         if (fall > 9 && !p.sneak) { p.hurt = 0.35; } // a long drop costs him a moment
       }
     } else if (g < p.z - 0.5) { p.onGround = false; p.vz = 0; p.peak = p.z; } else { p.z = g; p.peak = g; }
     if (p.onGround && p.speed > 0.6 && !p.sneak && this.stepGap <= 0) { this.stepGap = p.run ? 0.25 : 0.42; this.ev("step", p, p.run ? 1 : 0); this.noise(p.x, p.y, p.z + 0.1, p.run ? 9 : 7, p.run ? 5 : 1.6); }
+  }
+
+  /** Finds the next point to swing from: ahead, above, and on whichever side has the taller building. */
+  private swing(mx: number, my: number, len: number) {
+    const p = this.p, a = len > 0.05 ? Math.atan2(my, mx) : p.dir, c = Math.cos(a), s = Math.sin(a); let h: Hook | null = null, best = 6;
+    for (const o of HOOKS) { const dx = o.x - p.x, dy = o.y - p.y, on = dx * c + dy * s, off = Math.abs(dy * c - dx * s), up = o.z - p.z; if (up < 4 || on < 3 || on > 18 || off > 9) continue; const q = Math.abs(on - 9) * 0.5 + off * 0.35 - Math.min(3, up * 0.2) + (o.free ? -1 : 0); if (q < best) { best = q; h = o; } }
+    this.side = -this.side; const side = h ? Math.sign((h.y - p.y) * c - (h.x - p.x) * s) || 1 : this.side;
+    // The line is drawn to a real edge when there is one. The arc itself is always the same clean one
+    const seen = h ?? { x: p.x + c * 15 - s * side * 6, y: p.y + s * 15 + c * side * 6, z: p.z + 24, free: true };
+    this.wire = { kind: "swing", h: seen, len: 0, t: 0, side }; const v = Math.max(9, Math.hypot(p.vx, p.vy)); p.vx = c * v; p.vy = s * v; p.dir = a; this.ev("wire", seen); this.noise(p.x + c * 6, p.y + s * 6, p.z, 10.4, h ? 2.5 : 0);
+  }
+  /** One step on the line. */
+  private ride(inp: Input, mx: number, my: number, len: number) {
+    const p = this.p, w = this.wire!; w.t += DT;
+    if (w.kind === "haul") {
+      p.vx = p.vy = 0; p.vz = 10.5; const a = Math.atan2(w.h.y - p.y, w.h.x - p.x); p.dir = a; this.go(Math.cos(a) * 3 * DT, Math.sin(a) * 3 * DT); if (this.vault) return;
+      if (!inp.run || p.z > w.h.z || w.t > 2.2) { this.wire = null; p.vz = p.z > w.h.z ? 4 : 0; p.vx = Math.cos(a) * 5; p.vy = Math.sin(a) * 5; }
+      return;
+    }
+    if (w.kind === "zip") {
+      if (w.h === this.carHook && Math.hypot(w.h.x - p.x, w.h.y - p.y) < 1.6 && p.z < 3) { this.wire = null; p.riding = true; p.x = this.car.x; p.y = this.car.y; p.vx = p.vy = p.vz = 0; this.ev("land", p, 3); this.noise(p.x, p.y, 1.4, 16, 0); return; }
+      const dx = w.h.x - p.x, dy = w.h.y - p.y, dz = w.h.z + 0.35 - p.z, flat = Math.hypot(dx, dy), d = Math.hypot(flat, dz), v = Math.min(22, 7 + w.t * 40);
+      if (d < 0.9 || w.t > 1.7 || (w.t > 0.25 && p.wall > 0 && dz < 0.4)) { this.wire = null; const a = p.dir, over = w.h.free ? 9 : 4; p.vx = Math.cos(a) * over; p.vy = Math.sin(a) * over; p.vz = w.h.free ? 7 : 3.6; p.peak = p.z; this.ev("let"); return; }
+      // Up the wall first if it is in the way, then across
+      const k = p.wall > 0 && dz > 0.3 ? 0 : 1; p.vz = k ? (dz / d) * v : v * 0.8; p.vx = (dx / d) * v; p.vy = (dy / d) * v; this.go(p.vx * DT, p.vy * DT); return;
+    }
+    // The swing: a dive, a long flat bottom, and a rise that throws him into the next one
+    let a = Math.atan2(p.vy, p.vx); if (len > 0.05) a += Math.max(-2.6 * DT, Math.min(2.6 * DT, angDiff(Math.atan2(my, mx), a)));
+    p.dir += angDiff(a, p.dir) * Math.min(1, DT * 12);
+    let floor = this.ground(); for (const q of [3, 6, 9]) { const z = ground1(p.x + Math.cos(a) * q, p.y + Math.sin(a) * q); if (z < p.z + 1) floor = Math.max(floor, z); }
+    const T = 1.15, k = Math.min(1, w.t / T), high = p.z - floor, want = k < 0.42 ? -7 * Math.sin((k / 0.42) * Math.PI * 0.5 + 0.35) : -7 + 16.5 * ((k - 0.42) / 0.58), safe = (1.5 - high) * 7; // never lower than head height
+    p.vz += (Math.max(want, high < 3.2 ? safe : -99) - p.vz) * Math.min(1, DT * 11);
+    const speed = Math.hypot(p.vx, p.vy), aim = 11 + 4.5 * Math.sin(k * Math.PI), v = speed + Math.max(-9 * DT, Math.min(16 * DT, aim - speed)); p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v; this.go(p.vx * DT, p.vy * DT); if (this.vault) return;
+    for (const m of this.men) if (m.mode !== "down" && Math.abs(m.z + 0.6 - p.z) < 1.6 && Math.hypot(m.x - p.x, m.y - p.y) < 1.25) this.knock(m, 4); // boots first
+    if (k >= 1 || !inp.run || inp.jump) { this.wire = null; this.flown = 0; p.peak = p.z; if (inp.run) p.vz = Math.max(p.vz, inp.jump ? 11 : 8.8); this.ev("let"); }
   }
 
   // ------------------------------------------------------------- the fight ---

@@ -5,12 +5,12 @@ import { neon } from "../kit.ts";
 import { Light } from "../light.ts";
 import { makeFighter, type Look } from "./fighter.ts";
 import { BELL, H, JOBS, TOWER, W, at, height, props, type Hook } from "./map.ts";
-import { ground1, type Sim } from "./sim.ts";
+import { angDiff, ground1, type Sim } from "./sim.ts";
 import { makeBomb, makeCar, makeCity, makeMachine } from "./scenery.ts";
 
 const TAU = Math.PI * 2, AMBER = neon("#ff8a1c", 1), RED = neon("#ff2418", 1), WHITE = neon("#ffffff", 1);
 export type Pos = { x: number; y: number; z: number; dir: number };
-export type Shot = { sim: Sim; now: number; dt: number; menu: boolean; player: Pos; men: Pos[] };
+export type Shot = { sim: Sim; now: number; dt: number; menu: boolean; player: Pos; men: Pos[]; yaw: number; pitch: number };
 
 export function makeView() {
   const el = document.createElement("canvas"), r = new THREE.WebGLRenderer({ canvas: el, powerPreference: "high-performance" });
@@ -33,7 +33,7 @@ export function makeView() {
   type Pulse = { x: number; y: number; z: number; age: number; r: number; fade: number; rank: number };
   const pulses: Pulse[] = [], beat = new Map<string, number>(), eye = new THREE.Vector3(START_X, 20, 30), look = new THREE.Vector3(), aim = new THREE.Vector3(), v = new THREE.Vector3();
   const sparks: { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; c: THREE.Color }[] = [];
-  let fresh = true, act = "idle", hold = 0, spin = 0, flip = false, wasAir = false, shake = 0, swings = 0, lean = 0, tilt = 0.9, dist = 15, w = 1, h = 1, wasMenu = true;
+  let fresh = true, act = "idle", hold = 0, spin = 0, flip = false, wasAir = false, shake = 0, swings = 0, lean = 0, bank = 0, lastDir = 0, fov = 50, tilt = 0.9, dist = 15, w = 1, h = 1, wasMenu = true;
   let hookNow: Hook | null = null, guide: { x: number; y: number } | null = null;
   let roster: Sim["men"] | null = null;
   /** The men change with every call, so their figures are made when the list does. */
@@ -78,22 +78,26 @@ cast(sim); const wire = sim.wire, vault = sim.vault, air = !me.onGround && !wire
       if (air && !wasAir) { flip = me.speed > 5.5; spin = 0; } wasAir = air;
       if (air && flip) spin = Math.min(TAU, spin + dt * 9); else spin = 0;
       const vx = Math.cos(p.dir), vy = Math.sin(p.dir), along = me.vx * vx + me.vy * vy, job = sim.current(), t = sim.target(), busy = !!t && sim.hold > 0 && job?.kind === "bomb";
-      const pose = menu ? "perch" : vault ? "vault" : wire ? (me.wall > 0 ? "haul" : "swing") : hold > 0 ? act : air ? (flip && spin < TAU ? "flip" : me.vz > 0 ? "leap" : me.peak - me.z > 3 ? "dive" : "fall") : me.riding ? "surf" : busy ? "prise" : me.speed > 0.4 ? (me.sneak ? "sneak" : me.run ? "dash" : "walk") : me.sneak ? "sneak" : sim.danger ? "ready" : "rest";
-      // On the wire his whole body lies along it
-      let want = 0; if (wire && me.wall <= 0) { const dx = (wire.h.x - p.x) * vx + (wire.h.y - p.y) * vy; want = Math.max(-1.2, Math.min(1.2, Math.atan2(dx, wire.h.z - p.z - 1.7))); } lean += (want - lean) * Math.min(1, dt * 10);
-      hero.pose(pose, pose === "haul" ? 5 : me.speed, dt, now, flip && air ? spin : lean, hold > 0 || air || vault ? 24 : 13, vault ? vault.t : Math.max(-0.6, Math.min(1, along / 11)));
-      const hx = menu ? TOWER.x + 0.75 : p.x, hy = menu ? TOWER.y + TOWER.h - 0.55 : p.y, hz = menu ? 15.28 : p.z; hero.root.position.set(hx, hz, hy); hero.root.rotation.y = menu ? -2.15 : -p.dir;
+      const waits = now % 26 > 15, pose = menu ? (waits ? "rest" : "perch") : vault ? "vault" : wire ? (wire.kind === "haul" ? "dash" : wire.kind) : hold > 0 ? act : air ? (flip && spin < TAU ? "flip" : me.vz > 0 ? "leap" : me.peak - me.z > 3 ? "dive" : "fall") : me.riding ? "surf" : busy ? "prise" : me.speed > 0.4 ? (me.sneak ? "sneak" : me.run ? "dash" : "walk") : me.sneak ? "sneak" : sim.danger ? "ready" : "rest";
+      // On the line his body lies along it: head first into the dive, feet first out of the rise. Up a wall he runs at a right angle to it
+      const k0 = wire ? Math.min(1, wire.t / 1.15) : 0, want = !wire ? 0 : wire.kind === "swing" ? 0.95 - 1.75 * k0 : wire.kind === "zip" ? 0.75 : -1.25; lean += (want - lean) * Math.min(1, dt * 11);
+      hero.pose(pose, wire?.kind === "haul" ? 9 : me.speed, dt, now, flip && air ? spin : lean, menu ? 2 : hold > 0 || air || vault ? 24 : 13, vault ? vault.t : wire ? k0 * 2 - 0.8 : Math.max(-0.6, Math.min(1, along / 11)));
+      const hx = menu ? TOWER.x + 0.75 : p.x, hy = menu ? TOWER.y + TOWER.h - 0.55 : p.y, hz = menu ? 15.28 : p.z; const back = wire?.kind === "haul" ? 0.62 : 0; hero.root.position.set(hx - vx * back, hz, hy - vy * back);
+      const turn = menu ? 0 : angDiff(p.dir, lastDir) / Math.max(dt, 0.001); lastDir = p.dir; bank += (Math.max(-0.7, Math.min(0.7, turn * (air || wire ? 0.22 : 0.05))) - bank) * Math.min(1, dt * 6); hero.root.rotation.set(-bank, menu ? -2.35 : -p.dir, 0, "YXZ");
       rope.visible = !!wire && !menu; if (wire) { hero.root.updateWorldMatrix(true, true); hero.hand.getWorldPosition(rope.position); v.set(wire.h.x, wire.h.z, wire.h.y).sub(rope.position); rope.scale.set(1.4, v.length(), 1.4); rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); }
 
       // ---- Camera ----
-      if (menu) { eye.set(hx + 2.9 + Math.sin(now * 0.13) * 0.3, hz + 1.7, hy + 4.9); look.set(hx - 3.6 * Math.min(1, cam.aspect / 1.7), hz + 0.45, hy - 2.2); cam.position.copy(eye); cam.lookAt(look); fresh = true; }
+      if (menu) { eye.set(hx + 2.1 + Math.sin(now * 0.13) * 0.25, hz + 1.25, hy + 3.7); look.set(hx - 2.9 * Math.min(1, cam.aspect / 1.7), hz + 0.7, hy - 2.2); if (cam.fov !== 36) { cam.fov = fov = 36; cam.updateProjectionMatrix(); } cam.position.copy(eye); cam.lookAt(look); fresh = true; }
       else {
-        const south = Math.max(ground1(p.x, p.y + 2), ground1(p.x, p.y + 4), ground1(p.x, p.y + 6)); // a wall between him and us
-        const wantTilt = south > p.z + 2 ? 1.12 : 0.86, wantDist = (wire ? 21 : air ? 19 : me.run ? 17 : sim.danger ? 12.5 : 14.5) * Math.max(1, 1.2 / cam.aspect), k = fresh ? 1 : 1 - Math.exp(-dt * 6), slow = fresh ? 1 : 1 - Math.exp(-dt * 2.2), lead = Math.min(4, me.speed * 0.3);
-        tilt += (wantTilt - tilt) * slow; dist += (wantDist - dist) * slow;
-        aim.set(p.x + Math.cos(p.dir) * lead, p.z + 1, p.y + Math.sin(p.dir) * lead * 0.7); if (fresh) look.copy(aim); look.x += (aim.x - look.x) * k * 0.7; look.z += (aim.z - look.z) * k * 0.7; look.y += (aim.y - look.y) * k; fresh = false;
-        shake = Math.max(0, shake - dt * 1.6); const j = shake * shake;
-        cam.position.set(look.x + Math.sin(now * 61) * j, look.y + Math.sin(tilt) * dist + Math.sin(now * 53) * j, look.z + Math.cos(tilt) * dist); cam.lookAt(look);
+        // Behind his shoulder. It leans down and falls back when he swings, and climbs when a wall gets in the way
+        const cx = Math.cos(s.yaw), cy = Math.sin(s.yaw), fly = !!wire || air, k = fresh ? 1 : 1 - Math.exp(-dt * 9), slow = fresh ? 1 : 1 - Math.exp(-dt * 3);
+        let wantDist = (wire ? 8.6 : air ? 8 : sim.danger ? 7.4 : me.run ? 7.2 : 6.4) * Math.max(1, 1.15 / cam.aspect), wantTilt = s.pitch + (fly ? -0.08 : 0);
+        for (let i = 0; i < 6; i++) { let clear = true; for (let q = 1; q < wantDist; q += 1) { const f = Math.cos(wantTilt) * q; if (ground1(p.x - cx * f, p.y - cy * f) > p.z + 1.4 + Math.sin(wantTilt) * q + 0.3) { clear = false; break; } } if (clear) break; wantTilt += 0.17; }
+        tilt += (Math.min(1.35, wantTilt) - tilt) * slow * 1.6; dist += (wantDist - dist) * slow;
+        aim.set(p.x + cx * 0.6, p.z + 1.45, p.y + cy * 0.6); if (fresh) { look.copy(aim); tilt = wantTilt; } look.x += (aim.x - look.x) * Math.min(1, k * 1.5); look.z += (aim.z - look.z) * Math.min(1, k * 1.5); look.y += (aim.y - look.y) * k; fresh = false;
+        const pace = Math.hypot(me.vx, me.vy, me.vz), wide = 50 + Math.min(16, Math.max(0, pace - 7) * 1.7); fov += (wide - fov) * slow; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
+        shake = Math.max(0, shake - dt * 1.6); const j = shake * shake * 0.6, f = Math.cos(tilt) * dist;
+        cam.position.set(look.x - cx * f + Math.sin(now * 61) * j, look.y + Math.sin(tilt) * dist + Math.sin(now * 53) * j, look.z - cy * f); cam.lookAt(look);
       }
       cam.updateMatrixWorld(); if (menu !== wasMenu) { wasMenu = menu; if (menu) pulses.length = 0; }
       glow.right.setFromMatrixColumn(cam.matrixWorld, 0); glow.up.setFromMatrixColumn(cam.matrixWorld, 1);
