@@ -1,14 +1,14 @@
 // The rules of the prison. No drawing and no randomness: the same inputs always
 // give the same escape, so the game, the solver and any later training agree.
 import {
-  BEACON, CAMERAS, CONSOLE, DONKEY, EXIT_AREA, EXITS, H, PATROLS, PICKUPS, S, START, T, TOWER, W,
+  BEACON, CAMERAS, CONSOLE, DONKEY, DRONE_HOME, EXIT_AREA, EXITS, H, LEVEL, PATROLS, PICKUPS, S, START, STRICT, T, W,
   at, doors, heat, searchlights, tiles, zone, type Exit,
 } from "./map.ts";
 
 export const DT = 1 / 30;
 export const SPEED = { sneak: 1.5, walk: 3, run: 6 };
-const PATROL = 2, CHASE = 5.2, DRONE = 6.5;
-export const GUARD_RANGE = 7.5, GUARD_FOV = 1.25;
+const PATROL = 1.8, CHASE = [0, 2.6, 2.6, 3.8, 4.8] /* by security level */, DRONE = 6.5;
+export const GUARD_RANGE = [0, 4, 4.2, 5.4, 6.5], GUARD_FOV = 1.25;
 export const DRONE_VIEW = 3.2;
 export const RADIUS = 0.32;
 export const MAX_CANS = 5;
@@ -16,7 +16,7 @@ export const MAX_CANS = 5;
 export type Input = { mx: number; my: number; run?: boolean; sneak?: boolean; use?: boolean; throwAt?: number | null };
 export type Guard = {
   x: number; y: number; dir: number; mode: "patrol" | "look" | "chase"; wp: number; wait: number;
-  tx: number; ty: number; route: [number, number][];
+  tx: number; ty: number; range: number; route: [number, number][];
 };
 export type Drone = { x: number; y: number; tx: number; ty: number; mode: "home" | "hunt"; hover: number };
 export type Can = { x: number; y: number; vx: number; vy: number; life: number };
@@ -68,9 +68,9 @@ export class Sim {
   hidden = false; // the solver watches an empty prison
   p = { x: START.x, y: START.y, dir: 0, speed: 0, sneak: false, run: false };
   guards: Guard[] = PATROLS.map((r) => ({
-    x: r[0][0] + 0.5, y: r[0][1] + 0.5, dir: 0, mode: "patrol", wp: 1, wait: 0, tx: 0, ty: 0, route: r,
+    x: r[0][0] + 0.5, y: r[0][1] + 0.5, dir: 0, mode: "patrol", wp: 1, wait: 0, tx: 0, ty: 0, range: GUARD_RANGE[LEVEL[zone[at(r[0][0], r[0][1])]]], route: r,
   }));
-  drones: Drone[] = [0, 1, 2].map((i) => ({ x: 84.5 + i * 2, y: 16.5, tx: 0, ty: 0, mode: "home", hover: 0 }));
+  drones: Drone[] = DRONE_HOME.map((h) => ({ x: h.x, y: h.y, tx: 0, ty: 0, mode: "home", hover: 0 }));
   cans: Can[] = [];
   ammo = 3;
   sus = 0;
@@ -83,6 +83,7 @@ export class Sim {
   last = { x: 0, y: 0 };
   camsOff = 0;
   cargoAt = -1;
+  sentBack = 0; // seconds left of the "back to your cell" message
   hold = 0;
   prompt = "";
   bray = 0;
@@ -92,7 +93,7 @@ export class Sim {
   private noiseGap = 0;
 
   boatIn(t = this.t) { const m = t % BOAT.period; return m >= BOAT.from && m < BOAT.to; }
-  tideOpen(t = this.t) { return t % TIDE.period < TIDE.open && !(this.alarm > 0 && this.alarmSector === S.POWER); }
+  tideOpen(t = this.t) { return t % TIDE.period < TIDE.open && !(this.alarm > 0 && this.alarmSector === S.SEWER); }
   cargoIn() { return this.cargoAt >= 0 && this.t >= this.cargoAt && this.t < this.cargoAt + CARGO.stay; }
   exitReady(e: Exit) { return e === "gate" ? true : e === "boat" ? this.boatIn() : e === "drain" ? this.tideOpen() : this.cargoIn(); }
 
@@ -130,7 +131,6 @@ export class Sim {
     const c = CAMERAS[i];
     return c.dir + c.amp * Math.sin((t / c.period) * Math.PI * 2 + i);
   }
-  towerDir(t = this.t) { return (t / TOWER.period) * Math.PI * 2; }
 
   noise(x: number, y: number, r: number) {
     this.events.push({ type: "noise", x, y, r });
@@ -148,11 +148,11 @@ export class Sim {
     if (this.alarm <= 0) {
       this.alarms++;
       this.alarmSector = zone[at(Math.floor(x), Math.floor(y))];
-      this.lock = 8;
+      this.lock = LEVEL[this.alarmSector] > 2 ? 6 : 0; // only the strict areas shut their doors
       this.events.push({ type: "alarm", x, y });
-      this.drones.slice(0, this.alarms).forEach((d, i) => { d.mode = "hunt"; d.hover = 9; d.tx = x + i; d.ty = y; });
+      if (LEVEL[this.alarmSector] > 2) this.drones.slice(0, this.alarms).forEach((d, i) => { d.mode = "hunt"; d.hover = 9; d.tx = x + i; d.ty = y; });
     }
-    this.alarm = 13;
+    this.alarm = 10;
     this.by = by;
   }
 
@@ -162,7 +162,7 @@ export class Sim {
     const f = field(tx, ty);
     const near = this.guards
       .map((g) => ({ g, d: f[at(Math.floor(g.x), Math.floor(g.y))] }))
-      .filter((o) => o.d < 45).sort((a, b) => a.d - b.d).slice(0, 3);
+      .filter((o) => o.d < 30).sort((a, b) => a.d - b.d).slice(0, LEVEL[this.alarmSector] - 1);
     for (const { g } of near) { g.mode = "chase"; g.tx = tx; g.ty = ty; g.wait = 2; }
   }
 
@@ -210,7 +210,7 @@ export class Sim {
         else this.staffTimer[i] = Math.max(0, this.staffTimer[i] - DT);
         open = this.staffTimer[i] > 0;
       } else if (d.kind === "tide") open = this.tideOpen();
-      else open = !(this.lock > 0 && (d.sector === this.alarmSector || this.alarmSector === S.CELLS));
+      else open = !(this.lock > 0 && d.sector === this.alarmSector);
       const inWay = p.x > d.x - RADIUS && p.x < d.x + d.w + RADIUS && p.y > d.y - RADIUS && p.y < d.y + d.h + RADIUS;
       const robot = this.guards.some((g) => Math.hypot(g.x - cx, g.y - cy) < 1.6);
       if (!open && ((inWay && this.open[i]) || robot)) open = true;
@@ -250,7 +250,7 @@ export class Sim {
     this.noiseGap -= DT;
     if (p.speed > 0.5 && !p.sneak && this.noiseGap <= 0) {
       this.noiseGap = p.run ? 0.26 : 0.46;
-      const r = (p.run ? 7 : 2.4) * (sector === S.FACTORY ? 0.5 : 1);
+      const r = p.run ? (LEVEL[sector] > 2 ? 5 : 3) : LEVEL[sector] > 3 ? 2 : LEVEL[sector] > 2 ? 1.4 : 1;
       this.noise(p.x, p.y, r);
       this.events.push({ type: "step", x: p.x, y: p.y, run: p.run });
     }
@@ -306,32 +306,41 @@ export class Sim {
         CAMERAS.forEach((c, i) => {
           if (Math.abs(c.x - p.x) < c.range && Math.abs(c.y - p.y) < c.range && this.sees(c.x, c.y, this.camDir(i), c.fov, c.range, p.x, p.y)) spot(1, "a camera");
         });
-        if (sector === S.YARD) for (const l of searchlights(this.t)) if (Math.hypot(l.x - p.x, l.y - p.y) < l.r) spot(1.5, "a searchlight");
+        if (sector === S.YARD) for (const l of searchlights(this.t)) if (Math.hypot(l.x - p.x, l.y - p.y) < l.r) spot(1, "a searchlight");
       }
-      if (sector === S.CELLS && this.sees(TOWER.x, TOWER.y, this.towerDir(), TOWER.fov, TOWER.range, p.x, p.y)) spot(2, "the watchtower");
       if (heat[at(Math.floor(p.x), Math.floor(p.y))] && p.speed > SPEED.sneak + 0.2) spot(2.2, "the heat floor");
       for (const g of this.guards) {
         const d = Math.hypot(g.x - p.x, g.y - p.y);
-        if (d > GUARD_RANGE + 2) continue;
-        const saw = this.sees(g.x, g.y, g.dir, GUARD_FOV, GUARD_RANGE + (g.mode === "chase" ? 2 : 0), p.x, p.y);
+        if (d > g.range + 2) continue;
+        const saw = this.sees(g.x, g.y, g.dir, GUARD_FOV, g.range + (g.mode === "chase" ? 2 : 0), p.x, p.y);
         if (saw) {
-          spot(d < 3 ? 4 : 1.7, "a robot guard");
-          if (this.alarm > 0 || this.sus > 0.95) { g.mode = "chase"; g.tx = Math.floor(p.x); g.ty = Math.floor(p.y); g.wait = 2; }
+          spot(d < 2.5 && LEVEL[sector] > 2 ? 2.4 : 1.5, "a robot guard");
+          if (LEVEL[sector] > 1 && (this.alarm > 0 || this.sus > 0.95)) { g.mode = "chase"; g.tx = Math.floor(p.x); g.ty = Math.floor(p.y); g.wait = 2; }
         }
-        if (d < 0.85 && this.ray(g.x, g.y, Math.atan2(p.y - g.y, p.x - g.x), d) >= d - 0.25) {
-          this.status = "caught"; this.by = "a robot guard"; this.events.push({ type: "caught", x: p.x, y: p.y });
+        // Outside the strictest areas a robot only grabs a prisoner it is chasing
+        if (d < 0.85 && (g.mode === "chase" || LEVEL[sector] > 3) && LEVEL[sector] > 1 && this.ray(g.x, g.y, Math.atan2(p.y - g.y, p.x - g.x), d) >= d - 0.25) {
+          this.events.push({ type: "caught", x: p.x, y: p.y });
+          if (LEVEL[sector] === 2) { // a telling-off: back to the cell, but the clock keeps running
+            p.x = START.x; p.y = START.y; this.sus = this.alarm = this.lock = 0; this.sentBack = 4; rate = 0;
+            for (const o of this.guards) if (o.mode !== "patrol") { o.mode = "patrol"; o.wait = 0; }
+            break;
+          }
+          this.status = "caught"; this.by = "a robot guard";
         }
       }
       for (const d of this.drones) if (d.mode === "hunt" && Math.hypot(d.x - p.x, d.y - p.y) < DRONE_VIEW) spot(1.5, "a drone");
     }
+    rate *= STRICT[LEVEL[sector]];
+    if (!rate) this.seenBy = "";
     this.sus = rate > 0 ? Math.min(1, this.sus + rate * DT) : Math.max(0, this.sus - 0.6 * DT);
     if (this.sus >= 1 && rate > 0) this.raise(this.seenBy);
     if (this.alarm > 0) {
-      this.alarm -= DT;
-      if (rate > 0) { this.last = { x: p.x, y: p.y }; this.alarm = Math.max(this.alarm, 8); }
+      this.alarm -= DT * (LEVEL[sector] === 1 ? 4 : 1); // back among the others they soon give up
+      if (rate > 0) { this.last = { x: p.x, y: p.y }; this.alarm = Math.max(this.alarm, 7); }
       if (this.ticks % 10 === 0 && this.alarm > 5) this.sendGuards();
     }
     this.lock = Math.max(0, this.lock - DT);
+    this.sentBack = Math.max(0, this.sentBack - DT);
 
     // Guards
     for (const g of this.guards) {
@@ -339,7 +348,7 @@ export class Sim {
         if (g.wait > 0) { g.wait -= DT; continue; }
         const [tx, ty] = g.route[g.wp];
         if (this.walk(g, tx, ty, PATROL)) { g.wp = (g.wp + 1) % g.route.length; g.wait = 0.8; }
-      } else if (this.walk(g, g.tx, g.ty, g.mode === "chase" ? CHASE : 3)) {
+      } else if (this.walk(g, g.tx, g.ty, g.mode === "chase" ? CHASE[LEVEL[sector]] : 2.6)) {
         g.wait -= DT; g.dir += 2.2 * DT;
         if (g.wait <= 0) { g.mode = "patrol"; g.wait = 0; }
       }
@@ -352,7 +361,7 @@ export class Sim {
         else d.hover -= DT;
         if (d.hover <= 0) d.mode = "home";
       } else {
-        const hx = 84.5 + this.drones.indexOf(d) * 2, dx = hx - d.x, dy = 16.5 - d.y, l = Math.hypot(dx, dy);
+        const h = DRONE_HOME[this.drones.indexOf(d)], dx = h.x - d.x, dy = h.y - d.y, l = Math.hypot(dx, dy);
         if (l > 0.2) { d.x += (dx / l) * DRONE * DT; d.y += (dy / l) * DRONE * DT; }
       }
     }

@@ -5,7 +5,6 @@ import { Kit, ball, cyl, pill, ring } from "./kit.ts";
 
 const HALF = Math.PI / 2;
 const joint = (parent: THREE.Object3D, x: number, y: number, z: number, kit?: Kit) => { const g = new THREE.Group(); g.position.set(x, y, z); if (kit) g.add(...kit.build().children); parent.add(g); return g; };
-const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 function label(text: string, w: number, h: number, ink: string, back?: string) {
   const c = document.createElement("canvas"); c.width = 256; c.height = Math.round((256 * h) / w);
@@ -15,92 +14,107 @@ function label(text: string, w: number, h: number, ink: string, back?: string) {
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }));
 }
 
-// ---------------------------------------------------------------- prisoner ---
-const ORANGE = "#e8621a", SEAM = "#b8450d", SKIN = "#c98d66", BOOT = "#23252c", HAIR = "#241a15";
-const THIGH = 0.43, SHIN = 0.43, FOOT = 0.09;
+// ------------------------------------------------------------------ people ---
 export type Gait = "idle" | "sneak" | "walk" | "run";
+type Look = { suit: string; trim: string; skin: string; hair: string; top: "cap" | "tuft" | "bald" | "mop" | "beard"; size?: number; ghost?: boolean };
+export const HERO: Look = { suit: "#ff7a1a", trim: "#e25a08", skin: "#f2b48a", hair: "#4a2b1a", top: "tuft" };
+/** The others wear blue, so you never lose yourself in the crowd. */
+export const inmateLook = (i: number): Look => ({ suit: i % 2 ? "#6f9bee" : "#7fa9f5", trim: "#4a72c8", skin: ["#f2b48a", "#8d5a3c", "#ffd3ae", "#c68458", "#6e4530"][i % 5], hair: ["#2c1d18", "#7a4a26", "#e0b04a", "#1d1a24", "#a83e22"][(i * 3) % 5], top: (["cap", "mop", "bald", "beard", "tuft"] as const)[(i * 7) % 5], size: 0.94 + ((i * 37) % 13) / 100 });
 
-export function makePrisoner(number: string, ghost = false) {
-  const root = new THREE.Group(), hips = joint(root, 0, 0.95, 0, new Kit()
-    .add("cloth", ORANGE, ball(0.17, 0.92, 0.85, 1.12), 0, 0, 0).add("rubber", BOOT, cyl(0.163, 0.163, 0.05, 18).scale(0.92, 1, 1.1), 0, 0.1, 0).box("metal", "#aab4c2", 0.15, 0.08, 0, 0.02, 0.045, 0.06));
-  const chest = joint(hips, 0, 0.1, 0, new Kit()
-    .add("cloth", ORANGE, cyl(0.2, 0.155, 0.36, 18).scale(0.78, 1, 1.12), 0, 0.19, 0)
-    .add("cloth", ORANGE, ball(0.205, 0.8, 0.6, 1.16), 0, 0.36, 0)
-    .add("cloth", SEAM, cyl(0.105, 0.135, 0.07, 14, ).scale(1, 1, 1.15), 0, 0.475, 0).add("cloth", "#e9e6df", ball(0.08, 1, 0.6, 1), 0.055, 0.475, 0)
-    .box("cloth", SEAM, 0.163, 0.02, 0, 0.012, 0.42, 0.025).box("cloth", SEAM, 0.158, 0.27, 0.095, 0.014, 0.09, 0.1).box("cloth", SEAM, 0.158, 0.27, -0.095, 0.014, 0.09, 0.1)
-    .add("cloth", SEAM, ball(0.075, 1, 0.8, 1), 0, 0.41, 0.2).add("cloth", SEAM, ball(0.075, 1, 0.8, 1), 0, 0.41, -0.2));
-  const back = label(number, 0.27, 0.14, "#1d1a18", "#f2ede2"); back.position.set(-0.166, 0.3, 0); back.rotation.set(0, -HALF, 0); chest.add(back);
-  const front = label(number, 0.1, 0.05, "#1d1a18", "#f2ede2"); front.position.set(0.176, 0.32, 0.095); front.rotation.y = HALF; chest.add(front);
-  const neck = joint(chest, 0.01, 0.48, 0, new Kit().add("skin", SKIN, cyl(0.055, 0.065, 0.12, 12), 0, 0.03, 0));
-  const face = new Kit()
-    .add("skin", SKIN, ball(0.112, 1.02, 1.16, 0.9, 24), 0, 0.17, 0).add("skin", SKIN, ball(0.082, 1, 0.8, 0.86), 0.035, 0.085, 0)
-    .add("skin", "#bd8059", new THREE.ConeGeometry(0.022, 0.06, 8), 0.118, 0.155, 0, 0, 0, 0.25)
-    .add("skin", "#a8695a", new RoundedBoxGeometry(0.016, 0.014, 0.05, 2, 0.006), 0.106, 0.087, 0)
-    .add("fur", HAIR, new THREE.SphereGeometry(0.119, 22, 12, 0, 6.3, 0, 1.5).scale(1.02, 1.14, 0.93), -0.012, 0.185, 0, 0, 0, 0.32)
-    .add("fur", "#4b382d", ball(0.08, 0.95, 0.5, 0.9), 0.032, 0.066, 0);
-  for (const s of [-1, 1]) face.add("skin", SKIN, ball(0.028, 0.6, 1.1, 0.45, 10), -0.005, 0.16, s * 0.103).add("paint", "#f6f4ef", ball(0.017, 0.7, 0.8, 1, 10), 0.098, 0.18, s * 0.041).add("paint", "#20262e", ball(0.009, 0.8, 1, 1, 8), 0.109, 0.18, s * 0.041).add("fur", HAIR, new RoundedBoxGeometry(0.016, 0.012, 0.045, 1, 0.005), 0.108, 0.208, s * 0.042, s * 0.15);
-  const head = joint(neck, 0, 0.02, 0, face);
-  const arms = [1, -1].map((s) => {
-    const up = joint(chest, 0, 0.4, s * 0.225, new Kit().add("cloth", ORANGE, pill(0.058, 0.2), 0, -0.13, 0));
-    const fore = joint(up, 0, -0.28, 0, new Kit().add("cloth", ORANGE, pill(0.05, 0.1), 0, -0.06, 0).add("cloth", SEAM, cyl(0.055, 0.055, 0.035, 12), 0, -0.125, 0).add("skin", SKIN, cyl(0.036, 0.03, 0.12, 10), 0, -0.19, 0)
-      .add("skin", SKIN, ball(0.044, 0.75, 1.25, 0.55, 12), 0, -0.285, 0).add("skin", SKIN, pill(0.012, 0.035, 6), 0.03, -0.27, 0, 0, 0, 0.5)
-      .add("metal", "#b9c3d1", ring(0.042, 0.013, 16), 0, -0.225, 0, HALF).add("metal", "#b9c3d1", ring(0.019, 0.006, 10), 0.03, -0.25, 0).add("metal", "#b9c3d1", ring(0.019, 0.006, 10), 0.035, -0.283, 0, 0, HALF));
-    return { up, fore, s };
-  });
-  const legs = [1, -1].map((s) => {
-    const thigh = joint(hips, 0, -0.03, s * 0.092, new Kit().add("cloth", ORANGE, pill(0.082, 0.28), 0, -0.2, 0).box("cloth", SEAM, 0, -0.25, s * 0.078, 0.1, 0.13, 0.014));
-    const kit = new Kit().add("cloth", ORANGE, pill(0.064, 0.26), 0, -0.17, 0).add("cloth", SEAM, cyl(0.074, 0.07, 0.05, 12), 0, -0.31, 0).add("rubber", BOOT, cyl(0.056, 0.06, 0.12, 12), 0, -0.37, 0);
-    if (s > 0) kit.add("rubber", "#15171c", ring(0.075, 0.022, 18), 0, -0.345, 0, HALF).add("rubber", "#15171c", new RoundedBoxGeometry(0.07, 0.07, 0.05, 2, 0.01), 0.02, -0.345, 0.08).add("glow", "#ff2f45", ball(0.014, 1, 1, 1, 8), 0.02, -0.33, 0.108);
-    const shin = joint(thigh, 0, -THIGH, 0, kit);
-    const foot = joint(shin, 0, -SHIN, 0, new Kit().add("rubber", BOOT, new RoundedBoxGeometry(0.27, 0.09, 0.105, 3, 0.04), 0.055, -0.03, 0).box("rubber", "#d7dbe2", 0.055, -FOOT, 0, 0.275, 0.022, 0.11));
-    return { thigh, shin, foot, s };
-  });
-  if (ghost) {
-    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color("#4fc8ff").multiplyScalar(0.55), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
-    root.traverse((o) => { if (o instanceof THREE.Mesh) { o.material = m; o.castShadow = false; } });
+// A pose is a list of numbers, so any pose can melt into any other.
+const N = { hip: 0, lean: 1, twist: 2, side: 3, headY: 4, headZ: 5, headX: 6, lz: 7, lx: 8, le: 9, rz: 10, rx: 11, re: 12, lt: 13, lk: 14, rt: 15, rk: 16, up: 17 };
+const STAND = [0.56, 0, 0, 0, 0, 0, 0, 0.05, 0.16, 0.25, 0.05, 0.16, 0.25, 0, 0, 0, 0, 0];
+
+function target(act: string, t: number, phase: number): number[] {
+  const p = STAND.slice(), s = Math.sin, set = (o: Partial<Record<keyof typeof N, number>>) => { for (const k in o) p[N[k as keyof typeof N]] = o[k as keyof typeof N]!; };
+  const breath = s(t * 2.4); p[N.hip] += breath * 0.012; p[N.lx] += breath * 0.03; p[N.rx] += breath * 0.03;
+  const sit = () => set({ hip: 0.5, lt: 1.45, rt: 1.45, lk: 1.4, rk: 1.4 });
+  switch (act) {
+    case "idle": { // breathe, look round, scratch, stretch, tap a foot
+      const q = t % 17, sway = s(t * 1.2); set({ side: sway * 0.04, lt: -sway * 0.03, rt: -sway * 0.03 });
+      if (q < 4.5) set({ headY: s(q * 1.4) * 0.85, headZ: 0.03 });
+      else if (q < 7.5) set({ rz: 2.5, rx: 0.35, re: 1.25 + s(t * 17) * 0.22, headX: 0.16, headY: 0.3 });
+      else if (q < 10) set({ lz: 2.9, rz: 2.9, lx: 0.35, rx: 0.35, le: 0.15, re: 0.15, lean: -0.16, headZ: 0.3, hip: 0.6 });
+      else if (q < 14) set({ lz: -0.1, rz: -0.1, lx: 0.75, rx: 0.75, le: 1.7, re: 1.7, rt: 0.22, rk: 0.06 + Math.max(0, s(t * 9)) * 0.12, headY: s(q) * 0.3, headX: s(t * 4.5) * 0.06 });
+      else set({ hip: 0.56 + Math.abs(s(t * 6)) * 0.05, lz: s(t * 6) * 0.5, rz: -s(t * 6) * 0.5, le: 0.9, re: 0.9, twist: s(t * 6) * 0.2 });
+      break;
+    }
+    case "sneak": { const a = s(phase); set({ hip: 0.4, lean: 0.6, headZ: 0.5, headY: s(t * 1.7) * 0.35, lz: 1.15 + a * 0.2, rz: 1.15 - a * 0.2, le: 1.2, re: 1.2, lx: 0.25, rx: 0.25, lt: 0.75 + a * 0.4, rt: 0.75 - a * 0.4, lk: 1.35 + Math.max(0, Math.cos(phase)) * 0.4, rk: 1.35 + Math.max(0, -Math.cos(phase)) * 0.4 }); break; }
+    case "walk": { const a = s(phase), c = Math.cos(phase); set({ hip: 0.54 + Math.abs(c) * 0.03, lean: 0.06, side: a * 0.07, twist: a * 0.16, lz: -a * 0.65, rz: a * 0.65, le: 0.4, re: 0.4, lt: a * 0.62, rt: -a * 0.62, lk: Math.max(0, c) * 0.8, rk: Math.max(0, -c) * 0.8, headX: -a * 0.06 }); break; }
+    case "run": { const a = s(phase), c = Math.cos(phase); set({ hip: 0.55 + Math.abs(a) * 0.12, lean: 0.34, twist: a * 0.3, headZ: 0.22, lz: -a * 1.2, rz: a * 1.2, le: 1.6, re: 1.6, lt: 0.2 + a * 1.05, rt: 0.2 - a * 1.05, lk: 0.3 + Math.max(0, c) * 1.4, rk: 0.3 + Math.max(0, -c) * 1.4 }); break; }
+    case "sleep": set({ hip: 0, lz: 0.5, rz: 0.1, le: 1.5, lx: 0.2, headY: 0.35, lt: 0.08, up: breath * 0.02 }); break;
+    case "sit": sit(); set({ lz: 0.7, rz: 0.7, le: 0.7, re: 0.7, headY: s(t * 0.7) * 0.7, headZ: -0.1 + s(t * 1.4) * 0.06, lean: 0.12, side: s(t * 0.9) * 0.05 }); break;
+    case "eat": { sit(); const m = Math.max(0, s(t * 1.8)); set({ lean: 0.2 + m * 0.1, rz: 0.9 + m * 0.75, re: 0.8 + m * 1.2, lz: 0.9, le: 0.7, headZ: -0.18 + s(t * 11) * 0.03 }); break; }
+    case "pushup": { const d = 0.5 + 0.5 * s(t * 3.4); set({ hip: 0.2 + d * 0.12, lz: 1.5, rz: 1.5, le: 1.3 - d * 1.2, re: 1.3 - d * 1.2, lx: 0.35, rx: 0.35, headZ: 0.45, lean: 0 }); break; }
+    case "wave": set({ rz: 2.7, rx: 0.5 + s(t * 9) * 0.35, re: 0.35, headX: s(t * 3) * 0.12, hip: 0.56 + Math.abs(s(t * 4.5)) * 0.03 }); break;
+    case "chat": { const g = Math.max(0, s(t * 0.9)); set({ rz: 0.4 + g * (0.7 + s(t * 7) * 0.25), re: 1.1, lz: 0.3 + g * (0.4 + s(t * 6 + 1) * 0.25), le: 0.9, headZ: s(t * 4.3) * 0.09 * g, headX: s(t * 1.1) * 0.12, side: s(t * 1.3) * 0.05 }); break; }
+    case "lift": { const d = 0.5 + 0.5 * s(t * 2.3); set({ hip: 0.5 + d * 0.06, lz: 1.3 + d * 1.6, rz: 1.3 + d * 1.6, le: 1.5 - d * 1.35, re: 1.5 - d * 1.35, lt: 0.3 * (1 - d), rt: 0.3 * (1 - d), lk: 0.5 * (1 - d), rk: 0.5 * (1 - d), lx: 0.3, rx: 0.3, headZ: d * 0.2 }); break; }
+    case "dribble": { const d = 0.5 + 0.5 * Math.cos(t * 9); set({ hip: 0.5, lean: 0.22, lt: 0.35, rt: 0.35, lk: 0.6, rk: 0.6, rz: 0.75 + d * 0.5, re: 0.7, lz: 0.3, lx: 0.5, headZ: 0.1, headY: s(t * 1.1) * 0.5 }); break; }
+    case "cheer": { const d = Math.abs(s(t * 5)); set({ up: d * 0.2, lz: 2.7 + s(t * 10) * 0.25, rz: 2.7 - s(t * 10) * 0.25, lx: 0.45, rx: 0.45, le: 0.2, re: 0.2, lk: (1 - d) * 0.5, rk: (1 - d) * 0.5, lt: (1 - d) * 0.25, rt: (1 - d) * 0.25 }); break; }
+    case "stretch": { const d = s(t * 1.5); set({ side: d * 0.38, lz: 2.9, rz: 2.9, lx: 0.2, rx: 0.2, le: 0.3, re: 0.3, headX: d * 0.15 }); break; }
+    case "sweep": { const d = s(t * 2.8); set({ lean: 0.2, twist: d * 0.4, lz: 0.9, rz: 0.75, le: 0.6, re: 0.9, lx: -0.1, rx: -0.1, headZ: -0.15 }); break; }
+    case "pet": set({ lean: 0.2, rz: 1.35 + s(t * 4) * 0.2, re: 0.25, headX: 0.12, headZ: -0.08, hip: 0.55 }); break;
   }
-  root.scale.setScalar(1.12);
-  // How each way of moving is held: lean, crouch, stride, arms
-  const POSE = {
-    idle: { lean: 0.02, off: 0.04, knee: 0.08, swing: 0, lift: 0, arm: 0.0, armOff: 0.05, elbow: 0.2, wide: 0.1, head: 0, air: 0 },
-    sneak: { lean: 0.78, off: 0.98, knee: 1.5, swing: 0.36, lift: 0.45, arm: 0.22, armOff: 0.95, elbow: 1.15, wide: 0.32, head: 0.62, air: 0 },
-    walk: { lean: 0.05, off: 0.03, knee: 0.1, swing: 0.5, lift: 0.75, arm: 0.42, armOff: 0.02, elbow: 0.28, wide: 0.08, head: 0, air: 0.01 },
-    run: { lean: 0.36, off: 0.22, knee: 0.35, swing: 0.95, lift: 1.55, arm: 1.05, armOff: 0.1, elbow: 1.65, wide: 0.14, head: 0.26, air: 0.11 },
-  };
-  type P = typeof POSE.idle; const now: P = { ...POSE.idle }; let phase = 0;
+  return p;
+}
+
+/** A chunky cartoon prisoner, about as wide as a barrel and mostly head. */
+export function makePerson(look: Look, prop = "") {
+  const root = new THREE.Group(), O = look.ghost ? 0 : 0.028, kit = () => new Kit(O), { suit, trim, skin, hair } = look, shoe = "#39427a";
+  const hips = joint(root, 0, 0.56, 0), body = joint(hips, 0, 0, 0, kit().add("cloth", suit, pill(0.255, 0.26, 18), 0, 0.27, 0).add("cloth", trim, cyl(0.266, 0.266, 0.07, 20), 0, 0.12, 0).add("cloth", trim, cyl(0.15, 0.2, 0.08, 16), 0, 0.51, 0));
+  if (!look.ghost) { const n = new Kit(0).block("paint", "#fff7ea", -0.235, 0.24, 0, 0.05, 0.17, 0.27, 0.02).block("paint", "#fff7ea", 0.235, 0.33, 0.1, 0.05, 0.08, 0.12, 0.02); for (let i = 0; i < 3; i++) n.box("paint", "#2c325c", -0.262, 0.28, -0.075 + i * 0.075, 0.008, 0.09, 0.035); body.add(...n.build().children); }
+  const f = kit().add("skin", skin, ball(0.315, 1, 0.96, 1, 26), 0, 0.27, 0).add("skin", skin, ball(0.062), 0.32, 0.235, 0);
+  for (const s of [-1, 1]) f.add("skin", skin, ball(0.075, 0.7, 1, 0.7), -0.01, 0.25, s * 0.315);
+  const face = new Kit(0); for (const s of [-1, 1]) face.add("paint", hair, new RoundedBoxGeometry(0.03, 0.028, 0.105, 2, 0.012), 0.29, 0.415, s * 0.115, s * 0.16).add("skin", "#ff9d86", ball(0.05, 0.3, 0.7, 1, 10), 0.262, 0.185, s * 0.17);
+  face.add("paint", "#7a2f2f", new THREE.TorusGeometry(0.075, 0.014, 6, 14, Math.PI).rotateY(HALF).rotateX(Math.PI), 0.292, 0.165, 0);
+  if (look.top === "tuft") { f.add("fur", hair, new THREE.SphereGeometry(0.328, 24, 12, 0, 6.3, 0, 1.25), -0.03, 0.285, 0, 0, 0, 0.45); for (const [x, y, z, r] of [[0.13, 0.57, 0, -0.5], [0.04, 0.61, 0.06, -0.15], [0.03, 0.6, -0.07, -0.2]]) f.add("fur", hair, new THREE.ConeGeometry(0.065, 0.2, 8), x, y, z, 0, 0, r); }
+  else if (look.top === "mop") { f.add("fur", hair, new THREE.SphereGeometry(0.328, 20, 10, 0, 6.3, 0, 1.3), -0.03, 0.29, 0, 0, 0, 0.3); for (let i = 0; i < 9; i++) f.add("fur", hair, ball(0.13, 1, 0.8, 1, 10), Math.cos(i * 0.7) * 0.2 - 0.07, 0.47 + (i % 2) * 0.04, Math.sin(i * 0.7) * 0.22); }
+  else if (look.top === "cap") f.add("cloth", look.trim, new THREE.SphereGeometry(0.335, 24, 10, 0, 6.3, 0, 1.3), -0.02, 0.3, 0, 0, 0, 0.12).add("cloth", "#ffffff", new THREE.TorusGeometry(0.32, 0.035, 8, 26).rotateX(HALF), -0.01, 0.385, 0, 0, 0, 0.12);
+  else if (look.top === "beard") f.add("fur", hair, ball(0.27, 0.75, 0.62, 1.02, 16), 0.09, 0.09, 0).add("fur", hair, new THREE.SphereGeometry(0.325, 20, 10, 0, 6.3, 0, 1), -0.03, 0.28, 0, 0, 0, 0.5);
+  const head = joint(body, 0.02, 0.52, 0, f); head.add(...face.build().children);
+  const eyes = joint(head, 0, 0.29, 0, new Kit(0).add("paint", "#ffffff", ball(0.09, 0.55, 1.1, 0.9, 14), 0.268, 0, 0.115).add("paint", "#ffffff", ball(0.09, 0.55, 1.1, 0.9, 14), 0.268, 0, -0.115).add("paint", "#1a1f3d", ball(0.045, 0.6, 1.15, 1, 12), 0.308, 0, 0.105).add("paint", "#1a1f3d", ball(0.045, 0.6, 1.15, 1, 12), 0.308, 0, -0.105));
+  const arm = (s: number) => { const up = joint(body, 0, 0.42, s * 0.265, kit().add("cloth", suit, pill(0.083, 0.13), 0, -0.1, 0)); const fore = joint(up, 0, -0.21, 0, kit().add("cloth", suit, pill(0.075, 0.06), 0, -0.05, 0).add("cloth", trim, cyl(0.088, 0.088, 0.04, 12), 0, -0.12, 0).add("skin", skin, ball(0.092, 1, 1.05, 0.85, 12), 0, -0.2, 0).add("skin", skin, ball(0.035, 1, 1, 1, 8), 0.07, -0.17, 0)); return { up, fore, s }; };
+  const leg = (s: number) => { const up = joint(hips, 0, 0.0, s * 0.125, kit().add("cloth", suit, pill(0.112, 0.1), 0, -0.1, 0)); const k = kit().add("cloth", suit, pill(0.1, 0.06), 0, -0.08, 0).add("cloth", trim, cyl(0.115, 0.115, 0.04, 12), 0, -0.165, 0).add("rubber", shoe, ball(0.13, 1.35, 0.72, 0.95, 14), 0.045, -0.235, 0).box("rubber", "#ffffff", 0.045, -0.318, 0, 0.3, 0.035, 0.2); if (look === HERO && s > 0) k.add("metal", "#2c325c", ring(0.12, 0.03, 16), 0, -0.14, 0, HALF).add("glow", "#ff2f45", ball(0.03, 1, 1, 1, 8), 0.03, -0.14, 0.15); return { up, shin: joint(up, 0, -0.24, 0, k), s }; };
+  const L = arm(1), R = arm(-1), LL = leg(1), RL = leg(-1);
+  let ballMesh: THREE.Group | null = null;
+  if (prop === "lift") joint(R.fore, 0, -0.24, 0.27, kit().add("metal", "#c9d4f5", cyl(0.025, 0.025, 1.5, 8), 0, 0, 0, HALF).add("rubber", "#ea5a4a", cyl(0.2, 0.2, 0.09, 18), 0, 0, 0.62, HALF).add("rubber", "#ea5a4a", cyl(0.2, 0.2, 0.09, 18), 0, 0, -0.62, HALF));
+  if (prop === "sweep") { const b = joint(body, 0.38, 0.1, 0, kit().add("wood", "#c58a55", cyl(0.025, 0.025, 1.15, 8), 0, 0.0, 0).block("wood", "#ffc233", 0, -0.68, 0, 0.12, 0.16, 0.42, 0.03)); b.rotation.z = 0.35; }
+  if (prop === "eat") joint(R.fore, 0.05, -0.24, 0, new Kit(0).add("metal", "#dfe7ff", cyl(0.012, 0.012, 0.2, 6), 0.04, -0.02, 0, 0, 0, HALF).add("metal", "#dfe7ff", ball(0.035, 1, 0.4, 0.8, 8), 0.15, -0.02, 0));
+  if (prop === "dribble") ballMesh = joint(root, 0.45, 0.16, -0.25, kit().add("rubber", "#ff8a3c", ball(0.15, 1, 1, 1, 16)));
+  if (look.ghost) { const m = new THREE.MeshBasicMaterial({ color: "#5fd4ff", transparent: true, opacity: 0.5, depthWrite: false }); root.traverse((o) => { if (o instanceof THREE.Mesh) { o.material = m; o.castShadow = false; } }); }
+  const size = (look.size ?? 1) * 1.12; root.scale.setScalar(size);
+  const now = STAND.slice(); let phase = 0, still = 0, last = "";
   return {
     root, get phase() { return phase; },
-    pose(gait: Gait, speed: number, dt: number, t: number) {
-      const to = POSE[gait], k = 1 - Math.exp(-dt * 11);
-      for (const q of Object.keys(now) as (keyof P)[]) now[q] = mix(now[q], to[q], k);
-      if (gait === "sneak" && speed < 0.2) { now.swing = mix(now.swing, 0, k * 2); }
-      const step = gait === "run" ? 1.55 : gait === "sneak" ? 0.62 : 0.86; phase += (dt * speed * Math.PI) / step;
-      let low = 0;
-      for (const l of legs) {
-        const a = phase + (l.s > 0 ? 0 : Math.PI), th = now.off + Math.sin(a) * now.swing, kn = now.knee + Math.max(0, Math.cos(a)) * now.lift;
-        l.thigh.rotation.set(-l.s * now.wide * 0.35, 0, th); l.shin.rotation.z = -kn; l.foot.rotation.z = Math.max(-0.7, kn - th - Math.max(0, -Math.sin(a)) * now.swing * 0.5);
-        low = Math.max(low, THIGH * Math.cos(th) + SHIN * Math.cos(th - kn));
-      }
-      hips.position.y = low + FOOT + 0.03 + Math.abs(Math.sin(phase)) * now.air + Math.sin(t * 2) * 0.004;
-      hips.rotation.set(0, Math.sin(phase) * now.swing * 0.22, -now.lean * 0.35);
-      chest.rotation.set(0, -Math.sin(phase) * now.swing * 0.42, -now.lean * 0.65 + Math.sin(t * 2) * 0.012);
-      head.rotation.set(0, gait === "sneak" || gait === "idle" ? Math.sin(t * 1.3) * 0.5 : 0, now.head);
-      for (const m of arms) { const a = Math.sin(phase + (m.s > 0 ? Math.PI : 0)); m.up.rotation.set(-m.s * now.wide, 0, now.armOff + a * now.arm); m.fore.rotation.z = now.elbow + a * now.arm * 0.25; }
+    pose(act: string, speed: number, dt: number, t: number) {
+      phase += (dt * speed * Math.PI) / (act === "run" ? 1.35 : act === "sneak" ? 0.55 : 0.72);
+      still = act === last ? still + dt : 0; last = act;
+      const to = target(act, act === "idle" ? still + 1 : t, phase), k = 1 - Math.exp(-dt * (act === "run" || act === "walk" ? 18 : 9)); for (let i = 0; i < now.length; i++) now[i] += (to[i] - now[i]) * k;
+      const g = (i: number) => now[i];
+      if (act === "sleep") { root.position.y = (0.52 + g(N.up)) * 1; body.position.set(0, 0, 0); hips.position.y = -0.1; hips.rotation.set(0, 0, HALF); }
+      else if (act === "pushup") { root.position.y = 0; hips.position.y = g(N.hip); hips.rotation.set(0, 0, -HALF + 0.12); }
+      else { root.position.y = g(N.up); hips.position.y = g(N.hip); hips.rotation.set(g(N.side) * 0.4, 0, 0); body.rotation.set(g(N.side), g(N.twist), -g(N.lean)); }
+      head.rotation.set(g(N.headX), g(N.headY), g(N.headZ));
+      const b = t % 3.7; eyes.scale.y = act === "sleep" ? 0.12 : b < 0.13 ? 0.1 : 1;
+      L.up.rotation.set(-g(N.lx), 0, g(N.lz)); L.fore.rotation.z = g(N.le); R.up.rotation.set(g(N.rx), 0, g(N.rz)); R.fore.rotation.z = g(N.re);
+      LL.up.rotation.z = g(N.lt); LL.shin.rotation.z = -g(N.lk); RL.up.rotation.z = g(N.rt); RL.shin.rotation.z = -g(N.rk);
+      if (ballMesh) { ballMesh.position.y = 0.16 + Math.abs(Math.cos(t * 4.5)) * 0.42; ballMesh.rotation.z = -t * 4; }
     },
   };
 }
 
 // ------------------------------------------------------------------- guard ---
 const EYE = { calm: new THREE.Color("#ffb02e").multiplyScalar(3), angry: new THREE.Color("#ff2238").multiplyScalar(4) };
-export function makeGuard(i: number) {
-  const armour = ["#dfe5ee", "#dfe5ee", "#c9d1dc"][i % 3], dark = "#20242d", steel = "#8b95a6", mark = ["#e9a92c", "#3f8fd0", "#e9a92c"][i % 3];
+/** `mark` is the colour of its stripes: the security level it works in. */
+export function makeGuard(i: number, mark: string) {
+  const armour = "#ffffff", dark = "#343c70", steel = "#a9b8e0";
   const root = new THREE.Group();
   const base = new Kit().block("metal", dark, 0, 0.18, 0, 0.62, 0.2, 0.34, 0.05).add("metal", steel, cyl(0.13, 0.2, 0.16, 14), 0, 0.45, 0).box("glow", mark, 0.315, 0.25, 0, 0.012, 0.05, 0.22);
   for (const s of [-1, 1]) {
     // A tracked foot on each side
-    const z = s * 0.3; base.block("rubber", "#17191f", 0, 0.0, z, 0.86, 0.32, 0.19, 0.15).block("metal", armour, 0, 0.17, z, 0.6, 0.2, 0.23, 0.05).box("paint", mark, 0, 0.3, z + s * 0.116, 0.3, 0.04, 0.012);
+    const z = s * 0.3; base.block("rubber", "#343c70", 0, 0.0, z, 0.86, 0.32, 0.19, 0.15).block("metal", armour, 0, 0.17, z, 0.6, 0.2, 0.23, 0.05).box("paint", mark, 0, 0.3, z + s * 0.116, 0.3, 0.04, 0.012);
     for (const x of [-0.27, 0, 0.27]) base.add("metal", steel, cyl(x ? 0.09 : 0.075, x ? 0.09 : 0.075, 0.21, 14), x, x ? 0.16 : 0.1, z, HALF).add("metal", dark, cyl(0.035, 0.035, 0.225, 8), x, x ? 0.16 : 0.1, z, HALF);
-    for (let q = 0; q < 9; q++) base.box("rubber", "#2b2e36", -0.36 + q * 0.09, -0.004, z, 0.035, 0.02, 0.2).box("rubber", "#2b2e36", -0.3 + q * 0.075, 0.312, z, 0.03, 0.02, 0.2);
+    for (let q = 0; q < 9; q++) base.box("rubber", "#5561a0", -0.36 + q * 0.09, -0.004, z, 0.035, 0.02, 0.2).box("rubber", "#5561a0", -0.3 + q * 0.075, 0.312, z, 0.03, 0.02, 0.2);
   }
   root.add(...base.build().children);
   const waist = joint(root, 0, 0.52, 0, new Kit().add("metal", steel, cyl(0.1, 0.1, 0.24, 12), 0, 0.1, 0).bar("metal", "#c7ced9", [0.13, -0.02, 0.09], [0.13, 0.24, 0.12], 0.026).bar("metal", "#c7ced9", [0.13, -0.02, -0.09], [0.13, 0.24, -0.12], 0.026).bar("rubber", dark, [-0.13, -0.02, 0], [-0.16, 0.24, 0], 0.035));
@@ -108,7 +122,7 @@ export function makeGuard(i: number) {
     .block("paint", armour, 0.12, 0.34, 0.145, 0.24, 0.36, 0.27, 0.07).block("paint", armour, 0.12, 0.34, -0.145, 0.24, 0.36, 0.27, 0.07).block("paint", armour, 0.1, 0.2, 0, 0.24, 0.13, 0.4, 0.04)
     .add("metal", dark, cyl(0.075, 0.075, 0.03, 20), 0.245, 0.5, 0, 0, 0, HALF).add("glow", i % 3 === 1 ? "#6fb6ff" : "#ffb02e", ring(0.052, 0.014, 20), 0.265, 0.5, 0, 0, HALF)
     .box("paint", mark, 0.243, 0.61, 0.15, 0.012, 0.05, 0.2).box("paint", mark, 0.243, 0.61, -0.15, 0.012, 0.05, 0.2)
-    .block("metal", "#39404d", -0.26, 0.24, 0, 0.18, 0.46, 0.44, 0.05).add("metal", steel, cyl(0.06, 0.06, 0.38, 12), -0.37, 0.47, 0.11).add("metal", steel, cyl(0.06, 0.06, 0.38, 12), -0.37, 0.47, -0.11).add("glow", "#28e6ff", cyl(0.064, 0.064, 0.05, 12), -0.37, 0.52, 0.11).add("glow", "#28e6ff", cyl(0.064, 0.064, 0.05, 12), -0.37, 0.52, -0.11)
+    .block("metal", "#525d9c", -0.26, 0.24, 0, 0.18, 0.46, 0.44, 0.05).add("metal", steel, cyl(0.06, 0.06, 0.38, 12), -0.37, 0.47, 0.11).add("metal", steel, cyl(0.06, 0.06, 0.38, 12), -0.37, 0.47, -0.11).add("glow", "#28e6ff", cyl(0.064, 0.064, 0.05, 12), -0.37, 0.52, 0.11).add("glow", "#28e6ff", cyl(0.064, 0.064, 0.05, 12), -0.37, 0.52, -0.11)
     .add("metal", steel, cyl(0.09, 0.12, 0.1, 14), 0.02, 0.77, 0).bar("metal", dark, [-0.3, 0.7, 0.18], [-0.36, 1.32, 0.2], 0.012, 6).add("glow", "#ff4b5e", ball(0.022, 1, 1, 1, 8), -0.36, 1.33, 0.2);
   for (let q = 0; q < 4; q++) body.box("metal", steel, 0.215, 0.24 + q * 0.022, 0, 0.02, 0.01, 0.3);
   const chest = joint(waist, 0, 0.12, 0, body);
@@ -127,7 +141,7 @@ export function makeGuard(i: number) {
     for (const a of [0, 2.1, 4.2]) { const c = Math.cos(a) * 0.05, z = Math.sin(a) * 0.05; f.bar("metal", steel, [c, -0.35, z], [c * 1.6, -0.43, z * 1.6], 0.014, 6).bar("metal", dark, [c * 1.6, -0.43, z * 1.6], [c * 0.6, -0.5, z * 0.6], 0.012, 6); }
     return { up, fore: joint(up, 0, -0.36, 0, f), s };
   });
-  root.scale.setScalar(1.04);
+  head.scale.setScalar(1.35); root.scale.setScalar(1.02);
   let hot = 0;
   return {
     root,
@@ -145,17 +159,17 @@ export function makeGuard(i: number) {
 // ------------------------------------------------------------------ drones ---
 const disc = new THREE.MeshBasicMaterial({ color: "#a9bbd6", transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
 export function makeDrone(cargo = false) {
-  const root = new THREE.Group(), shell = cargo ? "#e9a92c" : "#343b49", edge = cargo ? "#f1f4f8" : "#8b95a6";
-  const k = new Kit().block("paint", shell, 0, -0.1, 0, 0.62, 0.2, 0.36, 0.08).block("metal", "#1d2027", 0.05, 0.07, 0, 0.36, 0.07, 0.26, 0.03).block("metal", edge, -0.2, 0.08, 0, 0.14, 0.05, 0.3, 0.02)
-    .add("metal", "#15171c", ball(0.1), 0.24, -0.12, 0).add("glow", cargo ? "#4be08a" : "#ff2f45", ball(0.045, 1, 1, 1, 12), 0.325, -0.14, 0).box("glow", cargo ? "#4be08a" : "#ff2f45", 0.05, 0.145, 0, 0.2, 0.01, 0.03);
+  const root = new THREE.Group(), shell = cargo ? "#e9a92c" : "#5f6db0", edge = cargo ? "#f1f4f8" : "#a9b8e0";
+  const k = new Kit().block("paint", shell, 0, -0.1, 0, 0.62, 0.2, 0.36, 0.08).block("metal", "#343c70", 0.05, 0.07, 0, 0.36, 0.07, 0.26, 0.03).block("metal", edge, -0.2, 0.08, 0, 0.14, 0.05, 0.3, 0.02)
+    .add("metal", "#2c325c", ball(0.1), 0.24, -0.12, 0).add("glow", cargo ? "#4be08a" : "#ff2f45", ball(0.045, 1, 1, 1, 12), 0.325, -0.14, 0).box("glow", cargo ? "#4be08a" : "#ff2f45", 0.05, 0.145, 0, 0.2, 0.01, 0.03);
   const rotors: THREE.Group[] = [];
   for (const a of [-1, 1]) for (const b of [-1, 1]) {
     const x = a * 0.46, z = b * 0.42;
-    k.bar("metal", edge, [a * 0.2, 0, b * 0.12], [x, 0.03, z], 0.03).add("paint", shell, new THREE.TorusGeometry(0.27, 0.035, 8, 28).scale(1, 1, 1.9), x, 0.05, z, HALF).add("metal", "#1d2027", cyl(0.045, 0.06, 0.12, 12), x, 0.03, z).add("glow", a > 0 ? "#4be08a" : "#ff4b5e", ball(0.02, 1, 1, 1, 8), x + a * 0.29, 0.05, z);
+    k.bar("metal", edge, [a * 0.2, 0, b * 0.12], [x, 0.03, z], 0.03).add("paint", shell, new THREE.TorusGeometry(0.27, 0.035, 8, 28).scale(1, 1, 1.9), x, 0.05, z, HALF).add("metal", "#343c70", cyl(0.045, 0.06, 0.12, 12), x, 0.03, z).add("glow", a > 0 ? "#4be08a" : "#ff4b5e", ball(0.02, 1, 1, 1, 8), x + a * 0.29, 0.05, z);
     const r = joint(root, x, 0.1, z, new Kit().box("metal", "#c7ced9", 0, 0, 0, 0.48, 0.008, 0.035).box("metal", "#c7ced9", 0, 0, 0, 0.035, 0.008, 0.48)); r.add(new THREE.Mesh(new THREE.CircleGeometry(0.245, 24).rotateX(-HALF), disc)); rotors.push(r);
   }
   for (const b of [-1, 1]) k.bar("metal", edge, [-0.2, -0.26, b * 0.16], [0.2, -0.26, b * 0.16], 0.014, 6).bar("metal", edge, [-0.12, -0.26, b * 0.16], [-0.1, -0.08, b * 0.12], 0.012, 6).bar("metal", edge, [0.12, -0.26, b * 0.16], [0.1, -0.08, b * 0.12], 0.012, 6);
-  if (cargo) k.block("paint", "#2f6f9e", 0, -0.33, 0, 0.36, 0.2, 0.28, 0.02).box("metal", "#20242d", 0, -0.25, 0, 0.37, 0.03, 0.29).box("glow", "#4be08a", 0, -0.13, 0, 0.3, 0.012, 0.2);
+  if (cargo) k.block("paint", "#2f6f9e", 0, -0.33, 0, 0.36, 0.2, 0.28, 0.02).box("metal", "#343c70", 0, -0.25, 0, 0.37, 0.03, 0.29).box("glow", "#4be08a", 0, -0.13, 0, 0.3, 0.012, 0.2);
   root.add(...k.build().children);
   return { root, spin(t: number, on: number) { rotors.forEach((r, i) => (r.rotation.y = t * 38 * on * (i % 2 ? 1 : -1))); } };
 }
@@ -163,13 +177,13 @@ export function makeDrone(cargo = false) {
 // ---------------------------------------------------------- cameras & arms ---
 export function makeCamera() {
   const root = new THREE.Group();
-  const k = new Kit().block("paint", "#e8edf3", 0, -0.11, 0, 0.52, 0.22, 0.24, 0.05).block("metal", "#20242d", 0.26, -0.085, 0, 0.08, 0.17, 0.19, 0.03).block("paint", "#c9d1dc", 0.05, 0.1, 0, 0.68, 0.03, 0.3, 0.012).add("metal", "#20242d", cyl(0.08, 0.09, 0.14, 16), 0.34, 0, 0, 0, 0, HALF).box("paint", "#e9a92c", -0.1, -0.03, 0.121, 0.2, 0.05, 0.006).add("metal", "#8b95a6", cyl(0.07, 0.07, 0.16, 12), -0.05, -0.16, 0);
+  const k = new Kit().block("paint", "#e8edf3", 0, -0.11, 0, 0.52, 0.22, 0.24, 0.05).block("metal", "#343c70", 0.26, -0.085, 0, 0.08, 0.17, 0.19, 0.03).block("paint", "#dfe7ff", 0.05, 0.1, 0, 0.68, 0.03, 0.3, 0.012).add("metal", "#343c70", cyl(0.08, 0.09, 0.14, 16), 0.34, 0, 0, 0, 0, HALF).box("paint", "#e9a92c", -0.1, -0.03, 0.121, 0.2, 0.05, 0.006).add("metal", "#a9b8e0", cyl(0.07, 0.07, 0.16, 12), -0.05, -0.16, 0);
   root.add(...k.build().children); root.rotation.order = "YXZ";
   const mat = new THREE.MeshBasicMaterial({ color: "#ff3045" }), eye = new THREE.Mesh(ball(0.062, 0.4, 1, 1, 16), mat), rim = new THREE.Mesh(ring(0.075, 0.012, 20).rotateY(HALF), mat); eye.position.x = 0.41; rim.position.x = 0.41; root.add(eye, rim);
   return { root, mat };
 }
 export function makeArm() {
-  const root = new THREE.Group(), A = "#e9762c", D = "#20242d", S = "#8b95a6";
+  const root = new THREE.Group(), A = "#e9762c", D = "#343c70", S = "#a9b8e0";
   const base = joint(root, 0, 0.4, 0, new Kit().add("paint", A, cyl(0.2, 0.26, 0.28, 18), 0, 0.12, 0).block("paint", A, 0, 0.2, 0, 0.22, 0.26, 0.3, 0.05));
   const upper = joint(base, 0, 0.38, 0, new Kit().add("metal", D, cyl(0.12, 0.12, 0.34, 18), 0, 0, 0, HALF).block("paint", A, 0, 0, 0, 0.17, 0.72, 0.16, 0.05).bar("metal", S, [-0.12, 0.05, 0], [-0.1, 0.6, 0], 0.025));
   const lower = joint(upper, 0, 0.72, 0, new Kit().add("metal", D, cyl(0.1, 0.1, 0.28, 18), 0, 0, 0, HALF).block("paint", A, 0, 0, 0, 0.13, 0.6, 0.13, 0.04).bar("rubber", D, [0.09, 0, 0.05], [0.08, 0.55, 0.05], 0.018));
@@ -183,9 +197,9 @@ export function makeBoat() {
   const s = new THREE.Shape(); s.moveTo(-1.45, -3.3); s.lineTo(1.45, -3.3); s.lineTo(1.5, 1.2); s.quadraticCurveTo(1.3, 3, 0, 4.1); s.quadraticCurveTo(-1.3, 3, -1.5, 1.2); s.closePath();
   const hull = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 3 }).rotateX(HALF);
   const k = new Kit().add("paint", "#28405c", hull, 0, 1, 0).add("paint", "#b0433a", hull.clone().scale(1.015, 0.22, 1.015), 0, 0.3, 0).add("wood", "#7a5f45", new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: false }).rotateX(HALF).scale(0.96, 1, 0.96), 0, 1.17, 0)
-    .block("paint", "#e8edf3", 0, 1.15, -1.7, 1.9, 1.1, 1.8, 0.1).box("glass", "#8fdcff", 0, 1.65, -0.79, 1.7, 0.42, 0.03).box("glow", "#ffe2a8", 0, 1.68, -0.86, 1.5, 0.34, 0.02).block("paint", "#c9d1dc", 0, 2.25, -1.7, 2.1, 0.12, 2, 0.04).bar("metal", "#8b95a6", [0, 2.3, -1.9], [0, 3.5, -1.9], 0.04).add("glow", "#ff4b5e", ball(0.09), 0, 3.52, -1.9).add("paint", "#b0433a", cyl(0.24, 0.28, 0.8, 16), 0.5, 2.7, -2.2).box("metal", "#8b95a6", 0, 3.1, -1.9, 0.9, 0.08, 0.12);
-  for (const [x, z, c] of [[-0.6, 0.5, "#c27a2c"], [0.55, 0.45, "#4a7f5c"], [0, 1.6, "#4c6a86"]] as const) k.block("paint", c, x, 1.15, z, 0.9, 0.7, 0.9, 0.04).box("metal", "#20242d", x, 1.45, z, 0.92, 0.06, 0.92);
-  for (const x of [-1.4, 1.4]) { k.bar("metal", "#dfe5ee", [x, 1.6, -0.6], [x, 1.6, 1.4], 0.025); for (const z of [-0.6, 0.4, 1.4]) k.bar("metal", "#dfe5ee", [x, 1.1, z], [x, 1.6, z], 0.02); for (const z of [-2, 0, 1]) k.add("rubber", "#17191f", ring(0.2, 0.08, 14), x * 1.09, 0.7, z, 0, HALF); }
+    .block("paint", "#e8edf3", 0, 1.15, -1.7, 1.9, 1.1, 1.8, 0.1).box("glass", "#8fdcff", 0, 1.65, -0.79, 1.7, 0.42, 0.03).box("glow", "#ffe2a8", 0, 1.68, -0.86, 1.5, 0.34, 0.02).block("paint", "#dfe7ff", 0, 2.25, -1.7, 2.1, 0.12, 2, 0.04).bar("metal", "#a9b8e0", [0, 2.3, -1.9], [0, 3.5, -1.9], 0.04).add("glow", "#ff4b5e", ball(0.09), 0, 3.52, -1.9).add("paint", "#b0433a", cyl(0.24, 0.28, 0.8, 16), 0.5, 2.7, -2.2).box("metal", "#a9b8e0", 0, 3.1, -1.9, 0.9, 0.08, 0.12);
+  for (const [x, z, c] of [[-0.6, 0.5, "#c27a2c"], [0.55, 0.45, "#4a7f5c"], [0, 1.6, "#4c6a86"]] as const) k.block("paint", c, x, 1.15, z, 0.9, 0.7, 0.9, 0.04).box("metal", "#343c70", x, 1.45, z, 0.92, 0.06, 0.92);
+  for (const x of [-1.4, 1.4]) { k.bar("metal", "#dfe5ee", [x, 1.6, -0.6], [x, 1.6, 1.4], 0.025); for (const z of [-0.6, 0.4, 1.4]) k.bar("metal", "#dfe5ee", [x, 1.1, z], [x, 1.6, z], 0.02); for (const z of [-2, 0, 1]) k.add("rubber", "#343c70", ring(0.2, 0.08, 14), x * 1.09, 0.7, z, 0, HALF); }
   const g = k.build(), root = new THREE.Group(); root.add(g); return root;
 }
 export function makeBuoy() {
@@ -194,7 +208,7 @@ export function makeBuoy() {
 
 // ------------------------------------------------------------------ donkey ---
 export function makeDonkey() {
-  const G = "#8d8a92", L = "#d9d2c8", D = "#3a353c", root = new THREE.Group();
+  const G = "#a39fb8", L = "#f3ebe0", D = "#4d476b", root = new THREE.Group();
   const body = joint(root, 0, 0, 0, new Kit().add("fur", G, ball(0.5, 1.5, 0.95, 0.9, 24), 0, 1.08, 0).add("fur", L, ball(0.42, 1.45, 0.8, 0.85, 20), 0.02, 0.97, 0).add("fur", G, ball(0.36, 1, 1.05, 0.98), 0.55, 1.2, 0).add("fur", G, ball(0.4, 1, 1, 1), -0.45, 1.13, 0).add("cloth", "#e8621a", ring(0.475, 0.035, 32), 0.1, 1.08, 0, 0, HALF));
   for (const x of [-0.5, 0.52]) for (const z of [-0.23, 0.23]) body.add(...new Kit().add("fur", G, cyl(0.13, 0.085, 0.5, 14), x, 0.65, z).add("fur", G, ball(0.088), x, 0.42, z).add("fur", L, cyl(0.075, 0.07, 0.3, 12), x, 0.27, z).add("rubber", D, cyl(0.082, 0.105, 0.14, 14), x + 0.015, 0.07, z).build().children);
   const neck = joint(root, 0.72, 1.28, 0, new Kit().add("fur", G, cyl(0.17, 0.27, 0.62, 18), 0.13, 0.22, 0, 0, 0, -0.55));

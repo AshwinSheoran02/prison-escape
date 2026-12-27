@@ -15,13 +15,15 @@ console.log("start", await at());
 await hold(0.4, "KeyS"); console.log("left the cell", await at());
 for (const keys of [["KeyA"], ["ShiftLeft", "KeyA"], ["KeyC", "KeyA"]]) {
   await p.keyboard.press("KeyR"); await pass(0.1);
-  await p.evaluate(() => { Object.assign(__game.sim.p, { x: 57, y: 72 }); });
+  await p.evaluate(() => { Object.assign(__game.sim.p, { x: 40, y: 27 }); });
   console.log(await hold(0.5, ...keys));
 }
 await p.keyboard.press("Space"); await pass(0.3); console.log("threw", await at());
-await p.evaluate(() => { const s = __game.sim, g = s.guards[10]; s.p.x = g.x + 1.2; s.p.y = g.y; });
-console.log("beside a robot:", await head("Caught!"));
+await p.evaluate(() => { const s = __game.sim, g = s.guards[0]; s.p.x = g.x + 0.7; s.p.y = g.y; g.mode = "chase"; });
+await p.waitForFunction(() => __game.sim.sentBack > 0, null, { timeout: 30000 }); console.log("canteen robot sends you back:", await at(), await p.textContent("#alert p"));
+await p.evaluate(() => { const s = __game.sim, g = s.guards[5]; s.p.x = g.x + 0.5; s.p.y = Math.max(47.5, g.y); g.y = s.p.y; });
+console.log("gate robot catches you:", await head("Caught!"));
 await p.keyboard.press("KeyR"); await pass(0.1);
-await p.evaluate(() => Object.assign(__game.sim.p, { x: 41.5, y: 89 })); await p.keyboard.down("KeyS");
+await p.evaluate(() => Object.assign(__game.sim.p, { x: 33.5, y: 51.2 })); await p.keyboard.down("KeyS");
 console.log("gate:", await head("You're out!"));
 console.log("errors", errors); await b.close();

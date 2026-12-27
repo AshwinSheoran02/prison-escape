@@ -1,144 +1,85 @@
-// The painted ground of the 3D view: wear, markings, signs and pools of light.
+// The painted ground of the 3D view: flat cartoon colours, one per room, so you
+// always know where you are.
 import * as THREE from "three";
-import { EXIT_AREA, EXITS, H, LABELS, S, T, W, at, cells, doors, heat, props, tiles, zone } from "./map.ts";
+import { EXIT_AREA, EXITS, H, LABELS, LEVEL, S, W, at, cells, doors, heat, props, zone } from "./map.ts";
 import { surfaceMaterial, type SurfaceName } from "./effects.ts";
 import { isFloor } from "./art.ts";
 
-/** Light colour of each area. */
-export const NEON = ["#7fe3ff", "#6fb6ff", "#28e6ff", "#ffd36a", "#ff8a3c", "#ffe2a8", "#ff6a3d", "#5cffb0", "#ffb45c", "#7dfff0", "#a98bff"];
-const BASE = ["#333945", "#646b7b", "#36424f", "#50555e", "#5e564d", "#5c6158", "#45434a", "#585349", "#8a8778", "#94a3aa", "#434a5a"];
-const SURFACE: SurfaceName[] = ["floorConcrete", "floorConcrete", "floorPlate", "floorConcrete", "floorPlate", "floorConcrete", "floorConcrete", "floorPlate", "floorTile", "floorTile", "floorPlate"];
-const GARDEN = { x: 67, y: 77, w: 20, h: 8 }, PEN = { x: 88, y: 73, w: 9, h: 6 }, GYM = { x: 45, y: 65, w: 15, h: 5 }, COURT = { x: 68, y: 66, w: 17, h: 10 };
-const LAWN = { x: 32, y: 74, w: 5, h: 7 };
+/** Two shades per area, in the order of SECTORS. */
+const BASE: [string, string][] = [
+  ["#8b93b5", "#8b93b5"], ["#93a6e6", "#8a9ddd"], ["#3f73b8", "#3a6bad"], ["#8c96ad", "#858fa6"], ["#e09a5e", "#d79055"],
+  ["#7fc45c", "#78bb55"], ["#5ba596", "#54998b"], ["#fbe3ab", "#f2a27c"], ["#c99a66", "#c0905c"], ["#a7adc4", "#a0a6bd"],
+];
+/** Accent of each area: its light strips and signs. */
+export const ACCENT = ["#7fe3ff", "#5c7cff", "#38dcff", "#ffd23d", "#ff8a3c", "#4bd06a", "#3fe0b0", "#ff6f6f", "#ffb03c", "#c08bff"];
+export const LEVEL_COLOR = ["", "#4be08a", "#ffd23d", "#ff9a3c", "#ff4b5e"];
+const SURFACE: SurfaceName[] = ["floorConcrete", "floorConcrete", "floorPlate", "floorConcrete", "floorPlate", "floorGrass", "floorConcrete", "floorTile", "floorConcrete", "floorConcrete"];
+const PEN = { x: 23, y: 36, w: 6, h: 4 }, COURT = { x: 34, y: 36, w: 10, h: 6 }, GYM = { x: 23, y: 42, w: 8, h: 4 };
 const within = (r: typeof PEN, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
-const hash = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5; return s - Math.floor(s); };
-
-/** Wall lamps: one every few metres along the walls that face the camera. */
-export const LAMPS: { x: number; y: number; s: number }[] = [];
-for (let y = 0; y < H - 1; y++) for (let x = 0, run = 0; x < W; x++) {
-  const face = tiles[at(x, y)] === T.SOLID && tiles[at(x, y + 1)] === T.FLOOR;
-  run = face ? run + 1 : 0;
-  if (run % 6 === 3) LAMPS.push({ x: x + 0.5, y: y + 1, s: zone[at(x, y + 1)] });
-}
 
 function paint(g: CanvasRenderingContext2D, K: number) {
   g.scale(K, K);
-  const font = (s: number) => { g.font = `700 ${s}px "Chakra Petch", "Arial Narrow", Impact, sans-serif`; };
+  const font = (s: number) => { g.font = `400 ${s}px "Lilita One", Impact, sans-serif`; };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (!isFloor(x, y)) continue;
-    const s = zone[at(x, y)], r = hash(x, y);
-    let c = BASE[s];
-    if (s === S.YARD) c = within(GARDEN, x, y) || within(LAWN, x, y) ? "#44592f" : within(PEN, x, y) ? "#8a7347" : within(GYM, x, y) ? "#2f4258" : within(COURT, x, y) ? "#7c4a34" : BASE[s];
-    if (s === S.CANTEEN && (x + y) % 2) c = "#5f7068";
-    if (s === S.MEDBAY && (x + y) % 2) c = "#a9b7bc";
+    const s = zone[at(x, y)];
+    let c = BASE[s][(s === S.CANTEEN ? x + y : s === S.DOCK ? y : (x >> 1) + (y >> 1)) % 2];
+    if (s === S.YARD) c = within(PEN, x, y) ? "#edc873" : within(COURT, x, y) ? "#e2744f" : within(GYM, x, y) ? "#5f86c9" : c;
+    if (heat[at(x, y)]) c = "#5a2430";
     g.fillStyle = c; g.fillRect(x, y, 1.03, 1.03);
-    g.fillStyle = r > 0.5 ? `rgba(255,255,255,${(r - 0.5) * 0.09})` : `rgba(0,0,0,${(0.5 - r) * 0.16})`; g.fillRect(x, y, 1, 1);
-    // Dirt gathers along the walls
-    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) if (!isFloor(x + dx, y + dy)) {
-      const q = g.createLinearGradient(x + 0.5 + dx * 0.5, y + 0.5 + dy * 0.5, x + 0.5 - dx * 0.4, y + 0.5 - dy * 0.4);
-      q.addColorStop(0, "rgba(8,8,14,.55)"); q.addColorStop(1, "rgba(8,8,14,0)"); g.fillStyle = q; g.fillRect(x, y, 1, 1);
-    }
-    if (r > 0.9) { // stains and scuffs
-      g.fillStyle = "rgba(10,10,14,.1)"; g.beginPath(); g.ellipse(x + 0.5, y + 0.5, 0.15 + hash(y, x) * 0.5, 0.1 + hash(y, x + 9) * 0.25, r * 40, 0, 7); g.fill();
-    } else if (r < 0.05) {
-      g.strokeStyle = "rgba(10,10,14,.35)"; g.lineWidth = 0.03; g.beginPath(); g.moveTo(x, y + 0.3); g.lineTo(x + 0.4, y + 0.5); g.lineTo(x + 0.6, y + 0.45); g.lineTo(x + 1.1, y + 0.9); g.stroke();
-    } else if (r > 0.86 && s !== S.YARD) { // floor grate
-      g.fillStyle = "#15171d"; g.fillRect(x + 0.1, y + 0.2, 0.8, 0.6); g.fillStyle = "#6f7787"; for (let i = 0; i < 6; i++) g.fillRect(x + 0.14 + i * 0.13, y + 0.23, 0.05, 0.54);
-    }
-    if (heat[at(x, y)]) { g.fillStyle = "#21130f"; g.fillRect(x + 0.03, y + 0.03, 0.94, 0.94); }
+    if (s === S.DOCK) { g.fillStyle = "rgba(90,50,20,.28)"; g.fillRect(x, y + 0.94, 1.03, 0.07); if ((x + y * 3) % 5 === 0) g.fillRect(x, y, 0.06, 1); }
   }
-  const stripes = (x: number, y: number, w: number, h: number, a = "#e2b32c", b = "#1c1d22") => {
+  const stripes = (x: number, y: number, w: number, h: number, a: string, b: string) => {
     g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = b; g.fillRect(x, y, w, h); g.fillStyle = a;
-    for (let i = -h; i < w + h; i += 0.5) { g.beginPath(); g.moveTo(x + i, y + h); g.lineTo(x + i + 0.25, y + h); g.lineTo(x + i + 0.25 + h, y); g.lineTo(x + i + h, y); g.fill(); }
+    for (let i = -h; i < w + h; i += 0.8) { g.beginPath(); g.moveTo(x + i, y + h); g.lineTo(x + i + 0.4, y + h); g.lineTo(x + i + 0.4 + h, y); g.lineTo(x + i + h, y); g.fill(); }
     g.restore();
   };
-  const line = (c: string, w: number, ...p: number[]) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.stroke(); };
-  // Hazard borders round the machines
-  for (const p of props) if (["belt", "press", "reactor", "pool", "holo", "turbine", "boiler", "radar", "tank", "charger"].includes(p.kind)) {
-    const o = 0.24; stripes(p.x - o, p.y - o, p.w + 2 * o, p.h + 2 * o); g.fillStyle = "#25272d"; g.fillRect(p.x, p.y, p.w, p.h);
-  } else { g.fillStyle = "rgba(6,6,12,.35)"; g.fillRect(p.x - 0.08, p.y - 0.08, p.w + 0.16, p.h + 0.2); }
-  for (const d of doors) stripes(d.w > d.h ? d.x : d.x - 0.7, d.w > d.h ? d.y - 0.7 : d.y, d.w > d.h ? d.w : 2.4, d.w > d.h ? 2.4 : d.h, d.kind === "staff" ? "#2aa9c9" : d.kind === "tide" ? "#37b36c" : "#e2b32c");
-  // Cell hall: the ring walk and the numbers by the doors
-  g.setLineDash([1.2, 0.5]); g.globalAlpha = 0.55;
-  line("#e8d9a0", 0.12, 36, 33, 94, 33); line("#e8d9a0", 0.12, 36, 56, 94, 56); line("#e8d9a0", 0.12, 61, 34, 61, 55); line("#e8d9a0", 0.12, 70, 34, 70, 55);
-  g.setLineDash([]); g.globalAlpha = 0.8;
-  g.strokeStyle = "#c9d6f2"; g.lineWidth = 0.14; g.beginPath(); g.arc(65.5, 44.5, 3.1, 0, 7); g.stroke();
-  g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#dfe6f7"; font(0.42);
-  for (const c of cells) g.fillText(String(c.n).padStart(3, "0"), c.x + 0.5, c.y + (c.y === 28 || c.y === 60 ? 0.5 : 0.5));
-  // Yard: court, running track, gym mats
-  g.globalAlpha = 0.8; g.strokeStyle = "#e9ddc8"; g.lineWidth = 0.1;
-  g.strokeRect(68.5, 66.5, 16, 9); line("#e9ddc8", 0.1, 76.5, 66.5, 76.5, 75.5); g.beginPath(); g.arc(76.5, 71, 1.6, 0, 7); g.stroke();
-  for (const s of [0, 1]) { g.beginPath(); g.arc(s ? 84.5 : 68.5, 71.3, 3.4, s ? Math.PI / 2 : -Math.PI / 2, s ? Math.PI * 1.5 : Math.PI / 2); g.stroke(); g.strokeRect(s ? 81.5 : 68.5, 70, 3, 2.6); }
-  g.globalAlpha = 0.4; for (let i = 0; i < 3; i++) { g.beginPath(); g.roundRect(43.5 + i * 0.7, 71.5 + i * 0.7, 20.5 - i * 1.4, 11 - i * 1.4, 3); g.stroke(); }
-  g.globalAlpha = 0.35; for (let i = 0; i < 90; i++) line(i % 2 ? "#d8b968" : "#5d4a28", 0.05, 88 + hash(i, 1) * 9, 73 + hash(i, 2) * 5.6, 88 + hash(i, 1) * 9 + hash(i, 3) - 0.5, 73 + hash(i, 2) * 5.6 + hash(i, 4) - 0.5);
-  // Taxi lines on the landing pad, lanes in the factory
-  g.globalAlpha = 0.65; line("#e2b32c", 0.14, 82, 15, 97, 15, 101, 13.5); line("#e2b32c", 0.14, 108, 13.5, 113, 13.5, 113, 29); line("#e9ddc8", 0.1, 102, 37, 125, 37); line("#e2b32c", 0.1, 104, 28.5, 104, 48); line("#e2b32c", 0.1, 104, 31.7, 122, 31.7);
-  for (let i = 0; i < 3; i++) { g.strokeStyle = "#7fd0ff"; g.lineWidth = 0.09; g.beginPath(); g.arc(84.5 + i * 2, 16.5, 0.72, 0, 7); g.stroke(); }
-  // Area names, large and worn
-  g.globalAlpha = 0.34; g.fillStyle = "#ffffff";
-  const spots: Record<string, [number, number, number]> = { "CELL HALL": [65.5, 53, 1.9], CONTROL: [60.5, 19.6, 1.5], "LANDING PAD": [104, 17.7, 1.7], FACTORY: [114, 38.6, 1.1], YARD: [54, 76.4, 2.4], TUNNELS: [14, 45, 1.1], POWER: [17, 79.7, 1.3], CANTEEN: [118, 57.4, 1.5], MEDBAY: [117, 79, 1.5], BARRACKS: [33.5, 21.6, 1.2] };
-  for (const [n] of LABELS) { const [x, y, s] = spots[n]; font(s); g.fillText(n, x, y); }
-  g.globalAlpha = 0.7;
-  const sign = (t: string, x: number, y: number, s = 0.6) => { font(s); const w = g.measureText(t).width + 0.4; g.fillStyle = "#14161c"; g.fillRect(x - w / 2, y - s * 0.68, w, s * 1.3); g.fillStyle = "#f3c74a"; g.fillText(t, x, y + 0.04); };
-  sign("▲ CONTROL", 65, 29.3); sign("▼ YARD", 65, 59.4); sign("FACTORY ▶", 94, 37); sign("◀ TUNNELS", 34.8, 44.9); sign("PAD ▶", 73.6, 13.4, 0.5); sign("GATE ▼", 42, 80.2); sign("◀ POWER", 34.6, 74); sign("CANTEEN ▶", 101, 71, 0.5); sign("▼ FACTORY", 110.3, 21.4, 0.5); sign("MEDBAY ▶", 100.5, 78.4, 0.5); sign("▼ SEA DRAIN", 9.4, 76.6, 0.45); sign("BOAT ▶", 121.8, 38.6, 0.6);
-  // Ways out
-  g.globalAlpha = 1;
-  for (const e of EXITS) {
-    const a = EXIT_AREA[e];
-    stripes(a.x, a.y, a.w, a.h, "#2f9e63", "#17402e");
-    g.strokeStyle = "#8dffc0"; g.lineWidth = 0.12; g.strokeRect(a.x + 0.06, a.y + 0.06, a.w - 0.12, a.h - 0.12);
+  // Soft dark patch under every object
+  g.fillStyle = "rgba(30,30,70,.16)"; for (const p of props) { g.beginPath(); g.roundRect(p.x - 0.14, p.y - 0.1, p.w + 0.28, p.h + 0.3, 0.2); g.fill(); }
+  // Doorways are striped in the security colour of the stricter side
+  for (const d of doors) {
+    const wide = d.w > d.h, q = Math.max(LEVEL[d.sector], 1);
+    stripes(wide ? d.x : d.x - 0.6, wide ? d.y - 0.6 : d.y, wide ? d.w : 2.2, wide ? 2.2 : d.h, LEVEL_COLOR[q], "#2c325c");
   }
+  g.textAlign = "center"; g.textBaseline = "middle"; g.lineCap = "round";
+  // Cell block: a painted lane to every way out
+  g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 0.16; g.setLineDash([0.7, 0.5]); g.beginPath(); g.moveTo(24, 25); g.lineTo(26.4, 25); g.moveTo(29.6, 25); g.lineTo(36.4, 25); g.moveTo(39.6, 25); g.lineTo(42, 25); g.moveTo(33, 21); g.lineTo(33, 29); g.stroke(); g.setLineDash([]);
+  g.fillStyle = "rgba(255,255,255,.85)"; font(0.62); for (const c of cells) g.fillText(String(c.n), c.x + 0.5, c.y === 18 ? 21.5 : 28.5);
+  // Court and pen
+  g.strokeStyle = "rgba(255,255,255,.9)"; g.lineWidth = 0.12; g.strokeRect(34.4, 36.4, 9.2, 5.2); g.beginPath(); g.arc(43, 37.6, 3.1, Math.PI * 0.5, Math.PI * 1.12); g.stroke(); g.strokeRect(41, 36.6, 2.6, 2.2);
+  g.strokeStyle = "rgba(160,110,40,.55)"; g.lineWidth = 0.06; for (let i = 0; i < 60; i++) { const x = 23.2 + ((i * 0.37) % 5.4), y = 36.2 + ((i * 0.61) % 3.5), a = i * 1.7; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 0.35, y + Math.sin(a) * 0.35); g.stroke(); }
+  // Room names, big enough to read while running past
+  const spots: Record<string, [number, number, number]> = { CELLS: [33, 23, 0.01], CONTROL: [34, 12.6, 1], PAD: [51.8, 11.8, 0.9], WORKSHOP: [55, 30.4, 1.2], YARD: [34.5, 43.2, 1.4], SEWER: [11.8, 41.9, 1.2], CANTEEN: [11.5, 25.5, 1.4], DOCK: [58, 42.6, 1.2], GATE: [34, 49.2, 0.9] };
+  g.fillStyle = "rgba(255,255,255,.5)"; for (const [n] of LABELS) { const [x, y, s] = spots[n]; if (s > 0.1) { font(s); g.fillText(n, x, y); } }
+  const sign = (t: string, x: number, y: number, level: number, s = 0.62) => { font(s); const w = g.measureText(t).width + 0.5; g.fillStyle = "#2c325c"; g.beginPath(); g.roundRect(x - w / 2, y - s * 0.72, w, s * 1.44, 0.18); g.fill(); g.fillStyle = LEVEL_COLOR[level]; g.fillText(t, x, y + 0.03); };
+  sign("▲ CONTROL", 33, 22.5, 3); sign("▼ YARD", 33, 27.4, 2); sign("◀ CANTEEN", 24.9, 26.5, 2, 0.55); sign("WORKSHOP ▶", 41.1, 26.5, 2, 0.55);
+  sign("▼ SEWER", 11, 31.2, 3); sign("▲ PAD", 56, 18, 4); sign("▼ DOCK", 56, 31.3, 4, 0.55); sign("PAD ▶", 42.4, 10.5, 4, 0.55); sign("▼ GATE", 34, 45.3, 4); sign("DOCK ▶", 42.3, 42.4, 4, 0.55); sign("◀ SEWER", 24.7, 41.4, 3, 0.55); sign("◀ DRAIN", 8.6, 41, 3, 0.55);
+  for (const e of EXITS) { const a = EXIT_AREA[e]; stripes(a.x, a.y, a.w, a.h, "#4be08a", "#34b56c"); g.strokeStyle = "#ffffff"; g.lineWidth = 0.14; g.strokeRect(a.x + 0.1, a.y + 0.1, a.w - 0.2, a.h - 0.2); }
   const p = EXIT_AREA.drone, px = p.x + p.w / 2, py = p.y + p.h / 2;
-  g.fillStyle = "#2b3036"; g.beginPath(); g.arc(px, py, 2.3, 0, 7); g.fill(); g.strokeStyle = "#f2f4f8"; g.lineWidth = 0.18; g.beginPath(); g.arc(px, py, 2, 0, 7); g.stroke();
-  g.fillStyle = "#f2f4f8"; font(2); g.fillText("H", px, py + 0.12);
-}
-function light(g: CanvasRenderingContext2D) {
-  const glow = (x: number, y: number, r: number, c: string, a = 1) => {
-    const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, c); q.addColorStop(0.4, c + "66"); q.addColorStop(1, c + "00");
-    g.globalAlpha = a; g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r);
-  };
-  g.globalCompositeOperation = "lighter";
-  for (const l of LAMPS) glow(l.x, l.y + 0.5, l.s === S.YARD || l.s === S.PAD ? 4.6 : 3.4, NEON[l.s], 0.8);
-  for (const p of props) {
-    const x = p.x + p.w / 2, y = p.y + p.h / 2;
-    if (p.kind === "reactor") glow(x, y, 9, "#5cffe0"); else if (p.kind === "pool") glow(x, y, 4.6, "#38c8ff", 0.8); else if (p.kind === "holo") glow(x, y, 4, "#28e6ff");
-    else if (p.kind === "screens") glow(x, y + 1, 7, "#3fb6ff", 0.8); else if (p.kind === "charger") glow(x, y + 1, 1.9, "#a98bff"); else if (p.kind === "vending") glow(x, y, 2.2, "#ff5c9a", 0.8);
-    else if (p.kind === "mast") glow(x, y, 6, "#ffe2a8", 0.9); else if (p.kind === "boiler") glow(x, y + 1, 2.4, "#ff7a2a"); else if (p.kind === "rack") glow(x, y + 0.6, 1.7, "#3fb6ff", 0.6); else if (p.kind === "scanner") glow(x, y, 2.4, "#7dfff0", 0.7);
-    else if (p.kind === "planter") for (let i = 0; i < p.w; i++) glow(p.x + i + 0.5, y, 1.3, "#c77dff", 0.5);
-  }
-  for (const e of EXITS) { const a = EXIT_AREA[e]; glow(a.x + a.w / 2, a.y + a.h / 2, Math.max(a.w, a.h) * 1.1, "#4be08a"); }
+  g.fillStyle = "#4a5377"; g.beginPath(); g.arc(px, py, 2.1, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 0.2; g.beginPath(); g.arc(px, py, 1.8, 0, 7); g.stroke(); g.fillStyle = "#fff"; font(2); g.fillText("H", px, py + 0.1);
 }
 
 export function makeFloor(maxTexture: number) {
-  const K = Math.min(32, Math.floor(maxTexture / W)), cv = document.createElement("canvas"), lit = document.createElement("canvas");
-  cv.width = W * K; cv.height = H * K; paint(cv.getContext("2d", { willReadFrequently: false })!, K);
-  // What the lamps add: their light times the colour of the ground under them
-  const L = 12; lit.width = W * L; lit.height = H * L;
-  const g = lit.getContext("2d")!; g.fillStyle = "#000"; g.fillRect(0, 0, lit.width, lit.height); g.save(); g.scale(L, L); light(g); g.restore();
-  g.globalCompositeOperation = "multiply"; g.globalAlpha = 1; g.drawImage(cv, 0, 0, lit.width, lit.height);
-  g.globalCompositeOperation = "lighter"; g.scale(L, L); g.strokeStyle = "#ff5a1c"; g.lineWidth = 0.12;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (heat[at(x, y)]) for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(x, y + 0.22 + i * 0.28); g.lineTo(x + 1, y + 0.22 + i * 0.28); g.stroke(); }
+  const K = Math.min(48, Math.floor(maxTexture / W)), cv = document.createElement("canvas"), lit = document.createElement("canvas");
+  cv.width = W * K; cv.height = H * K; paint(cv.getContext("2d")!, K);
+  // Only the heat floor glows
+  const L = 12; lit.width = W * L; lit.height = H * L; const g = lit.getContext("2d")!; g.fillStyle = "#000"; g.fillRect(0, 0, lit.width, lit.height); g.scale(L, L); g.strokeStyle = "#ff5a1c"; g.lineWidth = 0.17;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (heat[at(x, y)]) for (let i = 0; i < 2; i++) { g.beginPath(); g.moveTo(x, y + 0.28 + i * 0.45); g.lineTo(x + 1, y + 0.28 + i * 0.45); g.stroke(); }
   const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
-  const map = tex(cv), emissiveMap = tex(lit), out = new THREE.Group();
-  // One mesh per kind of ground, made of long strips of tiles
-  const strips = new Map<SurfaceName, number[]>();
+  const map = tex(cv), emissiveMap = tex(lit), out = new THREE.Group(), strips = new Map<SurfaceName, number[]>();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; ) {
     if (!isFloor(x, y)) { x++; continue; }
-    const of = (i: number): SurfaceName => { const s = zone[at(i, y)]; return s === S.YARD && (within(GARDEN, i, y) || within(PEN, i, y) || within(LAWN, i, y)) ? "floorGrass" : SURFACE[s]; };
-    const k = of(x); let e = x + 1;
-    while (e < W && isFloor(e, y) && of(e) === k) e++;
-    if (!strips.has(k)) strips.set(k, []);
-    strips.get(k)!.push(x, y, e); x = e;
+    const of = (i: number): SurfaceName => zone[at(i, y)] === S.YARD && (within(COURT, i, y) || within(GYM, i, y)) ? "floorConcrete" : SURFACE[zone[at(i, y)]];
+    const k = of(x); let e = x + 1; while (e < W && isFloor(e, y) && of(e) === k) e++;
+    if (!strips.has(k)) strips.set(k, []); strips.get(k)!.push(x, y, e); x = e;
   }
   for (const [k, r] of strips) {
     const pos: number[] = [], uv: number[] = [];
     for (let i = 0; i < r.length; i += 3) for (const [x, y] of [[r[i], r[i + 1]], [r[i], r[i + 1] + 1], [r[i + 2], r[i + 1]], [r[i + 2], r[i + 1]], [r[i], r[i + 1] + 1], [r[i + 2], r[i + 1] + 1]]) { pos.push(x, 0, y); uv.push(x / W, 1 - y / H); }
     const geo = new THREE.BufferGeometry(), n = pos.length / 3;
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    geo.setAttribute("normal", new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    geo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
-    const m = new THREE.Mesh(geo, surfaceMaterial(k, { map, emissiveMap, emissive: new THREE.Color("#ffffff"), emissiveIntensity: 1.9 }));
-    m.receiveShadow = true; out.add(m);
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); geo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    const m = new THREE.Mesh(geo, surfaceMaterial(k, { map, emissiveMap, emissive: new THREE.Color("#ffffff"), emissiveIntensity: 2.4 })); m.receiveShadow = true; out.add(m);
   }
   return { group: out, repaint() { const c = cv.getContext("2d")!; c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; paint(c, K); map.needsUpdate = true; } };
 }

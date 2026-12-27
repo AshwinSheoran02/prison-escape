@@ -1,5 +1,5 @@
 // Colours and the painted floor, shared by the 2D and the cartoon 3D view.
-import { EXIT_AREA, EXIT_NAME, EXITS, H, LABELS, T, W, at, heat, tiles, zone } from "./map.ts";
+import { EXIT_AREA, EXIT_NAME, EXITS, GAPS, H, LABELS, T, W, at, heat, tiles, zone } from "./map.ts";
 import type { Sim } from "./sim.ts";
 
 export const C = {
@@ -9,10 +9,11 @@ export const C = {
   danger: "#ff3b4e", warn: "#ffc53d", good: "#4be08a", ghost: "#7fe3ff",
 };
 // Floor colour by sector: outside, cells, control, pad, factory, yard, tunnels, power.
-export const FLOOR = ["#2b3350", "#47558c", "#2f6f86", "#56607f", "#7a5a52", "#5f7a56", "#3d3a5e", "#6d5a34", "#7d8070", "#7f98a0", "#46506c"];
+export const FLOOR = ["#8b93b5", "#8fa1e2", "#3d70b2", "#8993ab", "#dc9559", "#7cc159", "#58a193", "#f6c794", "#c59561", "#a4aac1"];
 
 export const isFloor = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && tiles[at(x, y)] !== T.SOLID;
 export function isWall(x: number, y: number) {
+  if (GAPS.some((g) => x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h)) return false;
   if (isFloor(x, y)) return false;
   for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (isFloor(x + i, y + j)) return true;
   return false;

@@ -1,6 +1,6 @@
 // The flat view from straight above, drawn on a plain canvas with thick outlines.
-import { BEACON, CAMERAS, CONSOLE, DONKEY, EXIT_AREA, H, TOWER, W, doors, props, searchlights } from "./map.ts";
-import { DRONE_VIEW, GUARD_FOV, GUARD_RANGE } from "./sim.ts";
+import { BEACON, CAMERAS, CONSOLE, DONKEY, EXIT_AREA, H, W, doors, props, searchlights } from "./map.ts";
+import { DRONE_VIEW, GUARD_FOV } from "./sim.ts";
 import { C, fan, isWall, paintFloor, wallRuns, type Frame, type Pose, type View } from "./art.ts";
 
 const SHADE: Partial<Record<(typeof props)[number]["kind"], string>> = { reactor: "#38c9a8", pool: "#37b8e8", planter: "#5f9a4a", hay: "#d8b35a", fence: "#5c6478", medbed: "#7cc5cf", scanner: "#7cc5cf", table: "#a4aebd", vending: "#b03a5e", charger: "#a98bff", boiler: "#9a5a38", holo: "#28b6d8", arm: "#e9762c" };
@@ -30,7 +30,6 @@ function paintStatic() {
     else if (p.kind === "desk") { box(x, y + 0.1, w, h - 0.2, "#d7def5"); for (let i = 0; i < w; i++) box(x + i + 0.2, y + 0.22, 0.6, 0.28, "#37d0e8", 0.05, 0.05); }
     else if (p.kind === "belt") { box(x, y + 0.1, w, h - 0.2, "#33384f"); g.strokeStyle = C.warn; g.lineWidth = 0.08; for (let i = 0.4; i < w; i += 0.8) { g.beginPath(); g.moveTo(x + i, y + 0.25); g.lineTo(x + i + 0.25, y + 0.5); g.lineTo(x + i, y + 0.75); g.stroke(); } }
     else if (p.kind === "container") { box(x, y, w, h, (x + y) % 2 ? "#d9574a" : "#3f8fd0"); g.strokeStyle = "rgba(0,0,0,.25)"; g.lineWidth = 0.07; for (let i = 0.4; i < Math.max(w, h); i += 0.4) { g.beginPath(); if (w > h) { g.moveTo(x + i, y + 0.15); g.lineTo(x + i, y + h - 0.15); } else { g.moveTo(x + 0.15, y + i); g.lineTo(x + w - 0.15, y + i); } g.stroke(); } }
-    else if (p.kind === "tower") { box(x, y, w, h, "#8794c9", 0.5); box(x + 0.5, y + 0.5, w - 1, h - 1, "#cfd8ff", 1); }
     else box(x + 0.05, y + 0.05, w - 0.1, h - 0.1, SHADE[p.kind] ?? "#8794b8");
   }
   g.fillStyle = C.wallTop;
@@ -119,9 +118,8 @@ export function make2d(): View {
       });
       // What can see you
       if (sim.camsOff <= 0) CAMERAS.forEach((c, i) => { if (near(c.x, c.y, c.range)) shape(fan(sim, c.x, c.y, sim.camDir(i), c.fov, c.range), c.x, c.y, "rgba(255,59,78,.3)"); });
-      shape(fan(sim, TOWER.x, TOWER.y, sim.towerDir(), TOWER.fov, TOWER.range, 10), TOWER.x, TOWER.y, "rgba(255,244,190,.34)");
       if (sim.camsOff <= 0) for (const l of searchlights(sim.t)) disc(l.x, l.y, l.r, "rgba(255,244,190,.42)", 0);
-      f.guards.forEach((p, i) => { if (near(p.x, p.y, 9)) shape(fan(sim, p.x, p.y, p.dir, GUARD_FOV, GUARD_RANGE), p.x, p.y, sim.guards[i].mode === "patrol" ? "rgba(255,150,60,.34)" : "rgba(255,59,78,.45)"); });
+      f.guards.forEach((p, i) => { if (near(p.x, p.y, 9)) shape(fan(sim, p.x, p.y, p.dir, GUARD_FOV, sim.guards[i].range), p.x, p.y, sim.guards[i].mode === "patrol" ? "rgba(255,150,60,.34)" : "rgba(255,59,78,.45)"); });
       CAMERAS.forEach((c, i) => {
         if (!near(c.x, c.y)) return;
         g.save(); g.translate(c.x, c.y); g.rotate(sim.camDir(i)); g.fillStyle = "#fff"; g.strokeStyle = C.ink; g.lineWidth = 0.08; g.beginPath(); g.rect(-0.35, -0.2, 0.6, 0.4); g.fill(); g.stroke(); disc(0.3, 0, 0.12, sim.camsOff > 0 ? "#555" : C.danger, 0.05); g.restore();

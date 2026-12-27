@@ -1,6 +1,6 @@
 # Prison escape
 
-A browser game made with Three.js, TypeScript and Vite. Break out of a giant futuristic prison in the shortest time you can. One level, 100 cells, ten areas and four ways out, each with a time to beat.
+A browser game made with Three.js, TypeScript and Vite. Break out of a giant futuristic prison in the shortest time you can. One level, twelve cells, eight rooms and four ways out, each with a time to beat. The cell block is safe to explore and security rises with every room.
 
 ## Play
 
@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-- **WASD / arrows:** walk. Hold **Shift** to run (loud) or **C** to sneak (silent)
+- **WASD / arrows:** walk. Hold **Shift** to run (loud) or press **C** to crouch and again to stand (silent)
 - **Space / click:** throw a can. Robot guards go and look
 - **Hold E:** use a console, call the cargo drone, ask the donkey
 - **M:** whole map. **R:** restart. **Escape:** menu

@@ -2,8 +2,8 @@
 // rules to prove it works. It knows every patrol in advance, so it stands in for
 // the trained prisoners until their runs exist. Writes src/rivals.json.
 import { writeFileSync } from "node:fs";
-import { BEACON, CAMERAS, EXIT_AREA, EXITS, H, S, START, T, TOWER, W, at, doors, heat, searchlights, tiles, zone, type Exit } from "../src/map.ts";
-import { DT, GUARD_FOV, GUARD_RANGE, SPEED, Sim } from "../src/sim.ts";
+import { BEACON, CAMERAS, EXIT_AREA, EXITS, H, LEVEL, S, START, T, W, at, doors, heat, searchlights, tiles, zone, type Exit } from "../src/map.ts";
+import { DT, GUARD_FOV, SPEED, Sim } from "../src/sim.ts";
 
 const Q = 1, N = W * H, MAX = 3300; // a plan step is one step of the rules
 const seen = new Uint8Array(N * MAX), shut = new Uint8Array(N * MAX), loud = new Uint8Array(N * MAX), hush = new Uint8Array(N * MAX);
@@ -12,18 +12,17 @@ world.hidden = true;
 const mark = (a: Uint8Array, q: number, cx: number, cy: number, r: number, test: (x: number, y: number) => boolean) => {
   for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(H - 1, cy + r); y++)
     for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(W - 1, cx + r); x++)
-      if (tiles[at(x, y)] === T.FLOOR && !a[q * N + at(x, y)] && test(x + 0.5, y + 0.5)) a[q * N + at(x, y)] = 1;
+      if (tiles[at(x, y)] === T.FLOOR && !a[q * N + at(x, y)] && LEVEL[zone[at(x, y)]] > 1 && test(x + 0.5, y + 0.5)) a[q * N + at(x, y)] = 1;
 };
 for (let q = 0; q < MAX; q++) {
   for (let k = 0; k < Q; k++) world.step({ mx: 0, my: 0 });
   CAMERAS.forEach((c, i) => mark(seen, q, c.x, c.y, c.range + 0.3, (x, y) => world.sees(c.x, c.y, world.camDir(i), c.fov + 0.1, c.range + 0.3, x, y)));
-  mark(seen, q, TOWER.x, TOWER.y, TOWER.range, (x, y) => zone[at(Math.floor(x), Math.floor(y))] === S.CELLS && world.sees(TOWER.x, TOWER.y, world.towerDir(), TOWER.fov + 0.08, TOWER.range, x, y));
   for (const l of searchlights(world.t)) mark(seen, q, l.x, l.y, l.r + 0.5, (x, y) => zone[at(Math.floor(x), Math.floor(y))] === S.YARD && Math.hypot(l.x - x, l.y - y) < l.r + 0.4);
   for (const g of world.guards) {
-    mark(seen, q, g.x, g.y, GUARD_RANGE + 0.3, (x, y) => Math.hypot(x - g.x, y - g.y) < 1.4 || world.sees(g.x, g.y, g.dir, GUARD_FOV + 0.15, GUARD_RANGE + 0.3, x, y));
-    const f = (r: number) => (x: number, y: number) => Math.hypot(x - g.x, y - g.y) < r * (zone[at(Math.floor(x), Math.floor(y))] === S.FACTORY ? 0.5 : 1) + 0.3;
-    mark(loud, q, g.x, g.y, 7.4, f(7));
-    mark(hush, q, g.x, g.y, 2.8, f(2.4));
+    mark(seen, q, g.x, g.y, g.range + 0.3, (x, y) => Math.hypot(x - g.x, y - g.y) < 1.4 || world.sees(g.x, g.y, g.dir, GUARD_FOV + 0.15, g.range + 0.3, x, y));
+    const f = (r: number) => (x: number, y: number) => Math.hypot(x - g.x, y - g.y) < r + 0.3;
+    mark(loud, q, g.x, g.y, 5.4, f(5));
+    mark(hush, q, g.x, g.y, 2.4, f(2));
   }
   doors.forEach((d, i) => { if (!world.open[i]) for (let y = d.y; y < d.y + d.h; y++) for (let x = d.x; x < d.x + d.w; x++) shut[q * N + at(x, y)] = 1; });
 }

@@ -3,16 +3,19 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { surfaceMaterial, type SurfaceName } from "./effects.ts";
+import { surfaceMaterial, toonMaterial, type SurfaceName } from "./effects.ts";
 
 export type Skin = SurfaceName | "glow";
+// These keep their rough, bumpy surface. Everything else is flat cartoon paint.
+const ROUGH = new Set<Skin>(["concrete", "ground", "glow", "glass"]);
+const inkMat = new THREE.MeshBasicMaterial({ color: "#1a1f3d", side: THREE.BackSide });
 const cache = new Map<Skin, THREE.Material>();
 export function skin(name: Skin): THREE.Material {
   let m = cache.get(name);
   if (!m) {
     if (name === "glow") m = new THREE.MeshBasicMaterial({ vertexColors: true });
     else if (name === "glass") m = surfaceMaterial(name, { transparent: true, opacity: 0.38, depthWrite: false });
-    else m = surfaceMaterial(name);
+    else m = ROUGH.has(name) ? surfaceMaterial(name) : toonMaterial();
     cache.set(name, m);
   }
   return m;
@@ -29,20 +32,32 @@ const plain = new THREE.BoxGeometry(1, 1, 1);
 const spin = new THREE.Matrix4(), turn = new THREE.Euler(), white = new THREE.Color();
 export class Kit {
   private parts = new Map<Skin, THREE.BufferGeometry[]>();
+  private lines: THREE.BufferGeometry[] = [];
   private at = new THREE.Matrix4();
+  /** `line` is the width of the dark outline; 0 leaves it out. */
+  constructor(private line = 0.03) {}
   /** Everything added next is placed here, turned by ry. */
   place(x: number, y: number, z: number, ry = 0) { this.at.makeRotationY(ry).setPosition(x, y, z); return this; }
   add(s: Skin, color: string, geo: THREE.BufferGeometry, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     g.deleteAttribute("uv");
+    if (this.line && s !== "glow" && s !== "glass") {
+      g.computeBoundingBox(); const b = g.boundingBox!, q = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
+      if (Math.max(q.x, q.y, q.z) > this.line * 5 && Math.min(q.x, q.y, q.z) > this.line * 1.3) {
+        const o = g.clone(), l = this.line * 2;
+        o.translate(-c.x, -c.y, -c.z).scale(1 + l / q.x, 1 + l / q.y, 1 + l / q.z).translate(c.x, c.y, c.z);
+        this.lines.push(o.applyMatrix4(spin.makeRotationFromEuler(turn.set(rx, ry, rz)).setPosition(x, y, z)).applyMatrix4(this.at));
+      }
+    }
     g.applyMatrix4(spin.makeRotationFromEuler(turn.set(rx, ry, rz)).setPosition(x, y, z)).applyMatrix4(this.at);
     white.set(color);
     if (s === "glow") white.multiplyScalar(2.2);
     const n = g.getAttribute("position").count, a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) white.toArray(a, i * 3);
     g.setAttribute("color", new THREE.BufferAttribute(a, 3));
-    if (!this.parts.has(s)) this.parts.set(s, []);
-    this.parts.get(s)!.push(g);
+    const key = ROUGH.has(s) ? s : "paint";
+    if (!this.parts.has(key)) this.parts.set(key, []);
+    this.parts.get(key)!.push(g);
     return this;
   }
   /** A box standing on y. */
@@ -66,16 +81,17 @@ export class Kit {
       m.castShadow = s !== "glow" && s !== "glass"; m.receiveShadow = s !== "glow";
       out.add(m);
     }
+    if (this.lines.length) out.add(new THREE.Mesh(mergeGeometries(this.lines), inkMat));
     return out;
   }
 }
 /** One kit per square of the map, so what is off screen is skipped. */
 export class Chunks {
   private kits = new Map<string, Kit>();
-  constructor(private size = 22) {}
+  constructor(private size = 22, private line = 0.03) {}
   at(x: number, z: number, ry = 0, y = 0) {
     const key = `${Math.floor(x / this.size)},${Math.floor(z / this.size)}`;
-    if (!this.kits.has(key)) this.kits.set(key, new Kit());
+    if (!this.kits.has(key)) this.kits.set(key, new Kit(this.line));
     return this.kits.get(key)!.place(x, y, z, ry);
   }
   build() { const g = new THREE.Group(); for (const k of this.kits.values()) g.add(...k.build().children); return g; }

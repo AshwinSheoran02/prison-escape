@@ -1,68 +1,44 @@
 // The buildings and everything standing in them.
 import * as THREE from "three";
-import { BEACON, CONSOLE, EXIT_AREA, H, S, T, W, at, cells, props, tiles, zone, type Prop } from "./map.ts";
+import { BEACON, CONSOLE, EXIT_AREA, H, START, T, W, at, cells, props, tiles, zone, type Prop } from "./map.ts";
 import { coastDistance, poolMaterial } from "./effects.ts";
 import { isFloor, isWall, wallRuns } from "./art.ts";
 import { Chunks, ball, cyl, ring, type Kit } from "./kit.ts";
-import { LAMPS, NEON } from "./floor.ts";
+import { ACCENT } from "./floor.ts";
 
-export const WALL = 1.35;
+export const WALL = 1.15;
 const HALF = Math.PI / 2;
-const STEEL = "#8b95a6", DARK = "#262b36", MID = "#4d5668", PALE = "#cfd6e2", AMBER = "#e9a92c", RUST = "#9a5a38", WHITE = "#e8edf3";
+const STEEL = "#a9b8e0", DARK = "#333b6b", MID = "#6676b5", PALE = "#e3eaff", AMBER = "#ffc233", RUST = "#d9743f", WHITE = "#ffffff";
 const LED = ["#28e6ff", "#4be08a", "#ffc53d", "#28e6ff", "#ff4b5e"];
-const CRATES = ["#6d7a52", "#4c6a86", "#a3713c", "#70757f"], BOXES = ["#b0433a", "#2f6f9e", "#c27a2c", "#4a7f5c"];
+const CRATES = ["#d9964e", "#e0a35c", "#d18a45"], BOXES = ["#ea5a4a", "#3f93e0", "#ffb02e", "#4cbf78"];
 const hash = (x: number, y: number) => { const s = Math.sin(x * 91.7 + y * 47.3) * 43758.5; return s - Math.floor(s); };
 const pick = <A,>(a: A[], r: number) => a[Math.floor(r * a.length) % a.length];
 
 function walls() {
-  const c = new Chunks();
-  for (const r of wallRuns()) {
-    // Long walls are cut up so each piece belongs to its own square of the map
-    for (let i = 0; i < Math.max(r.w, r.h); i += 11) {
-      const w = r.w > 1 ? Math.min(11, r.w - i) : 1, h = r.w > 1 ? 1 : Math.min(11, r.h - i), x = r.x + (r.w > 1 ? i : 0) + w / 2, z = r.y + (r.w > 1 ? 0 : i) + h / 2;
-      const k = c.at(x, z);
-      k.box("concrete", "#6b7384", 0, -0.6, 0, w, WALL + 0.6, h).box("metal", "#a9b3c4", 0, WALL, 0, w, 0.07, h).box("metal", "#5a6375", 0, WALL + 0.07, 0, w > 1 ? w : 0.5, 0.05, h > 1 ? h : 0.5);
-    }
+  const c = new Chunks(22, 0.045);
+  for (const r of wallRuns()) for (let i = 0; i < Math.max(r.w, r.h); i += 11) {
+    const w = r.w > 1 ? Math.min(11, r.w - i) : 1, h = r.w > 1 ? 1 : Math.min(11, r.h - i), x = r.x + (r.w > 1 ? i : 0) + w / 2, z = r.y + (r.w > 1 ? 0 : i) + h / 2;
+    c.at(x, z).box("concrete", "#7381c4", 0, -0.5, 0, w, WALL + 0.5, h).box("concrete", "#c3ceff", 0, WALL, 0, w, 0.1, h);
   }
-  // Skirting, panels, pipes and a light strip on every side that can be seen
-  const trim = (x: number, z: number, len: number, ry: number, s: number, front: boolean) => {
-    const k = c.at(x, z, ry);
-    k.box("metal", "#39414f", 0, 0, 0.03, len, 0.16, 0.07).box("glow", NEON[s], 0, 1.16, 0.02, len, 0.035, 0.05).box("metal", "#7b8596", 0, 1.21, 0.03, len, 0.14, 0.07);
-    for (let i = 0; i < len; i++) {
-      const u = i - len / 2 + 0.5, r = hash(x + i * 3.1, z + ry);
-      if (i % 2 === 0) k.box("concrete", "#7e8697", u - 0.5, 0.16, 0.05, 0.13, 1.0, 0.12);
-      if (!front) continue;
-      if (r > 0.86) { k.block("metal", "#6a7385", u, 0.5, 0.07, 0.6, 0.42, 0.12, 0.03); for (let j = 0; j < 4; j++) k.box("metal", DARK, u, 0.56 + j * 0.085, 0.135, 0.5, 0.035, 0.02); }
-      else if (r > 0.78) k.block("paint", "#c9d0da", u, 0.42, 0.06, 0.34, 0.5, 0.12, 0.02).box("glow", pick(LED, r * 9), u + 0.08, 0.78, 0.125, 0.07, 0.04, 0.01).box("paint", AMBER, u, 0.5, 0.125, 0.2, 0.16, 0.01);
-      else if (r > 0.72) k.box("paint", "#c23b33", u, 0.42, 0.08, 0.2, 0.44, 0.13).add("metal", DARK, cyl(0.03, 0.05, 0.08, 8), u, 0.9, 0.08);
-    }
-    if (s === S.TUNNELS || s === S.POWER || s === S.FACTORY) {
-      const col = s === S.TUNNELS ? [RUST, "#6f7a88"] : s === S.POWER ? ["#3f8f82", AMBER] : ["#6f7a88", "#b0533a"];
-      k.bar("metal", col[0], [-len / 2, 0.92, 0.17], [len / 2, 0.92, 0.17], 0.085, 10).bar("metal", col[1], [-len / 2, 0.71, 0.14], [len / 2, 0.71, 0.14], 0.055, 8);
-      for (let i = 1; i < len; i += 3) k.add("metal", DARK, cyl(0.115, 0.115, 0.09, 10), i - len / 2, 0.92, 0.17, 0, 0, HALF);
-    }
-  };
-  const sides: [number, number, number][] = [[0, 1, 0], [1, 0, HALF], [-1, 0, -HALF], [0, -1, Math.PI]];
-  for (const [dx, dy, ry] of sides) {
+  // One bright band along every wall, in the colour of the room
+  const t = new Chunks(22, 0);
+  for (const [dx, dy, ry] of [[0, 1, 0], [1, 0, HALF], [-1, 0, -HALF]]) {
     const across = dy !== 0, n = across ? H : W, m = across ? W : H;
     for (let a = 0; a < n; a++) for (let b = 0; b < m; ) {
       const face = (i: number) => { const x = across ? i : a, y = across ? a : i; return i < m && isWall(x, y) && isFloor(x + dx, y + dy) ? zone[at(x + dx, y + dy)] : -1; };
-      const s = face(b); if (s < 0) { b++; continue; }
-      let e = b + 1; while (e - b < 10 && face(e) === s) e++;
+      const q = face(b); if (q < 0) { b++; continue; }
+      let e = b + 1; while (e - b < 10 && face(e) === q) e++;
       const mid = (b + e) / 2, edge = a + 0.5 + (dx + dy) * 0.5;
-      trim(across ? mid : edge, across ? edge : mid, e - b, ry, s, dy === 1); b = e;
+      t.at(across ? mid : edge, across ? edge : mid, ry).box("paint", ACCENT[q], 0, 0.72, 0.012, e - b, 0.2, 0.03).box("paint", "#4c5796", 0, 0, 0.015, e - b, 0.16, 0.04); b = e;
     }
   }
-  for (const l of LAMPS) c.at(l.x, l.y).block("metal", DARK, 0, 1.26, 0.13, 0.62, 0.14, 0.26, 0.04).box("glow", NEON[l.s], 0, 1.235, 0.15, 0.5, 0.03, 0.16);
-  // Cell door posts with a lamp
+  // Barred cell doors, slid open. Yours is orange
   for (const l of cells) {
-    const top = l.y === 28, low = l.y === 60, up = l.y === 37 || l.y === 49;
-    const z = top ? 30.5 : low ? 58.5 : up ? l.y - 1.5 : l.y + 2.5;
-    c.at(l.x + 0.96, z).block("metal", "#3a4252", 0, 0, 0, 0.12, 1.45, 1.06, 0.03).box("glow", l.n % 7 ? "#ff4b5e" : "#4be08a", 0, 1.45, 0.3, 0.09, 0.06, 0.2);
-    c.at(l.x + 0.03, z).block("metal", "#3a4252", 0, 0, 0, 0.1, 1.45, 1.06, 0.03);
-    for (let i = 0; i < 3; i++) c.at(l.x + 1.2 + i * 0.16, z).add("metal", "#99a4b6", cyl(0.028, 0.028, 1.3, 6), 0, 0.68, top || !low && !up ? 0.57 : -0.57);
+    const top = l.y === 18, z = top ? 22.07 : 27.93, k = c.at(l.x + 1.5, z), col = l.n === START.n ? "#ff7a1a" : "#5f6db0";
+    k.box("metal", col, 0, 1.12, 0, 0.98, 0.1, 0.1).box("metal", col, 0, 0.05, 0, 0.98, 0.1, 0.1);
+    for (let i = 0; i < 5; i++) k.add("metal", col, cyl(0.035, 0.035, 1.05, 8), -0.42 + i * 0.21, 0.6, 0);
   }
-  return c.build();
+  const g = c.build(); g.add(...t.build().children); return g;
 }
 
 type Maker = (k: Kit, L: number, D: number, p: Prop, r: number) => void;
@@ -75,14 +51,8 @@ const stack = (k: Kit, x: number, y: number, z: number, s: number, h: number, c:
 };
 const MODELS: Partial<Record<Prop["kind"], Maker>> = {
   bed(k, _L, _D, p) {
-    legs(k, 0.9, 0.94, 0.3); k.box("metal", MID, 0, 0.24, 0, 0.92, 0.07, 0.96).block("cloth", "#b9bfca", 0, 0.3, 0, 0.86, 0.15, 0.92, 0.05).block("cloth", (p.x + p.y) % 2 ? "#51647e" : "#6c5a4c", 0, 0.34, 0.15, 0.89, 0.14, 0.6, 0.05).block("cloth", "#eef0f2", 0, 0.42, -0.3, 0.56, 0.12, 0.25, 0.05);
-    // Sink and toilet share the wall side
-    k.block("metal", PALE, -0.76, 0.3, -0.3, 0.34, 0.16, 0.34, 0.06).add("metal", STEEL, cyl(0.13, 0.09, 0.3, 12), -0.76, 0.15, -0.3);
-  },
-  tower(k) {
-    k.add("concrete", "#7d8798", cyl(1.25, 1.55, 3, 8), 0, 1.5, 0).add("metal", MID, cyl(1.62, 1.72, 0.3, 8), 0, 0.15, 0).add("metal", STEEL, cyl(2.05, 1.5, 0.3, 8), 0, 3.05, 0).add("metal", DARK, cyl(1.95, 1.95, 0.08, 8), 0, 3.22, 0);
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283, x = Math.cos(a), z = Math.sin(a); k.box("glow", "#6fb6ff", x * 1.42, 0.9, z * 1.42, 0.08, 1.2, 0.08, -a).bar("metal", PALE, [x * 1.9, 3.2, z * 1.9], [x * 1.9, 3.75, z * 1.9], 0.03, 6).bar("metal", DARK, [x * 1.28, 3.2, z * 1.28], [x * 1.28, 4.3, z * 1.28], 0.05, 6); }
-    k.add("metal", PALE, ring(1.9, 0.035, 8), 0, 3.75, 0, HALF, 0, 0.3927).add("glass", "#7fd8ff", cyl(1.3, 1.22, 0.9, 8), 0, 3.75, 0).add("metal", MID, cyl(0.5, 1.6, 0.35, 8), 0, 4.45, 0).add("metal", DARK, cyl(1.62, 1.62, 0.09, 8), 0, 4.25, 0).box("glow", "#ff4b5e", 0, 5.55, 0, 0.1, 0.1, 0.1).bar("metal", STEEL, [0, 4.5, 0], [0, 5.55, 0], 0.03).bar("metal", STEEL, [0.5, 4.4, 0.2], [0.5, 5.1, 0.2], 0.02);
+    const c = p.x === START.x + 0.5 ? "#ff7a1a" : ["#5b8def", "#4cbf78", "#e96a8d"][p.x % 3];
+    k.block("metal", MID, 0, 0.12, 0, 1.94, 0.16, 0.92, 0.05).block("cloth", "#f4f6ff", 0, 0.27, 0, 1.86, 0.16, 0.86, 0.07).block("cloth", c, 0.28, 0.31, 0, 1.28, 0.16, 0.9, 0.07).block("cloth", "#ffffff", -0.66, 0.4, 0, 0.4, 0.14, 0.6, 0.06);
   },
   table(k, L, D) {
     const wide = D > 1.4, d = wide ? 0.9 : 0.5; k.block("metal", "#a4aebd", 0, 0.62, 0, L - 0.2, 0.07, d, 0.03).box("metal", MID, 0, 0, 0, L * 0.5, 0.62, 0.12);
@@ -112,7 +82,7 @@ const MODELS: Partial<Record<Prop["kind"], Maker>> = {
   belt(k, L) { k.box("metal", MID, 0, 0.24, 0, L, 0.2, 0.72).box("rubber", "#17191e", 0, 0.44, 0, L, 0.03, 0.6); for (const z of [-0.38, 0.38]) k.box("paint", AMBER, 0, 0.36, z, L, 0.15, 0.07).box("glow", "#ff8a3c", 0, 0.4, z * 1.1, L, 0.02, 0.01); each(L, 1.4, (x) => { for (const z of [-0.3, 0.3]) k.box("metal", DARK, x, 0, z, 0.1, 0.26, 0.1); }); each(L, 0.35, (x) => { k.box("metal", STEEL, x, 0.452, 0, 0.05, 0.025, 0.6); }); },
   press(k, L, D) { k.block("metal", MID, 0, 0, 0, L - 0.1, 0.55, D - 0.1, 0.06).box("metal", DARK, 0, 0.55, 0, L * 0.7, 0.08, D * 0.6); for (const x of [-1, 1]) k.block("paint", "#4d7a86", x * (L / 2 - 0.28), 0.5, -0.1, 0.42, 1.2, D - 0.5, 0.05); k.block("paint", "#4d7a86", 0, 1.35, -0.1, L - 0.14, 0.4, D - 0.4, 0.06).box("metal", PALE, 0, 0.92, -0.1, L * 0.55, 0.2, D * 0.5); for (const x of [-0.3, 0.3]) k.add("metal", STEEL, cyl(0.08, 0.08, 0.5, 10), x, 1.2, 0); k.box("glow", "#ff8a3c", 0, 0.64, 0, L * 0.5, 0.05, D * 0.35).box("paint", AMBER, 0, 0.42, D / 2 - 0.04, L - 0.3, 0.1, 0.02).block("metal", DARK, L / 2 - 0.35, 0.7, D / 2 - 0.1, 0.3, 0.42, 0.16, 0.03).box("glow", "#4be08a", L / 2 - 0.35, 0.92, D / 2 - 0.015, 0.18, 0.1, 0.01); },
   fence(k, L) { each(L, 1, (x) => { k.box("metal", DARK, x - 0.47, 0, 0, 0.07, 1.0, 0.07); }); k.box("metal", DARK, L / 2 - 0.03, 0, 0, 0.07, 1.0, 0.07); for (const y of [0.12, 0.92]) k.box("metal", STEEL, 0, y, 0, L, 0.04, 0.04); each(L, 0.16, (x) => { k.box("metal", "#707a8b", x, 0.14, 0, 0.016, 0.8, 0.016); }); for (const y of [0.32, 0.52, 0.72]) k.box("metal", "#707a8b", 0, y, 0, L, 0.014, 0.014); k.box("glow", "#ff4b5e", 0, 0.97, 0, L, 0.018, 0.02); },
-  hoop(k, _L, _D, p) { const s = p.x < 76 ? 1 : -1; k.block("metal", DARK, -s * 0.2, 0, 0, 0.5, 0.16, 0.6, 0.04).bar("metal", MID, [-s * 0.2, 0.1, 0], [-s * 0.2, 2.3, 0], 0.06).bar("metal", MID, [-s * 0.2, 2.2, 0], [s * 0.3, 2.35, 0], 0.05).box("paint", WHITE, s * 0.32, 2, 0, 0.05, 0.75, 1.1).box("paint", "#c4402f", s * 0.35, 2.1, 0, 0.02, 0.28, 0.4).add("paint", "#ff6a2a", ring(0.24, 0.022, 18), s * 0.62, 2.12, 0, HALF); for (let i = 0; i < 8; i++) { const a = i * 0.785; k.bar("cloth", WHITE, [s * 0.62 + Math.cos(a) * 0.23, 2.1, Math.sin(a) * 0.23], [s * 0.62 + Math.cos(a + 0.5) * 0.14, 1.75, Math.sin(a + 0.5) * 0.14], 0.01, 4); } },
+  hoop(k, _L, _D, p) { const s = p.x < 34 ? 1 : -1; k.block("metal", DARK, -s * 0.2, 0, 0, 0.5, 0.16, 0.6, 0.04).bar("metal", MID, [-s * 0.2, 0.1, 0], [-s * 0.2, 2.3, 0], 0.06).bar("metal", MID, [-s * 0.2, 2.2, 0], [s * 0.3, 2.35, 0], 0.05).box("paint", WHITE, s * 0.32, 2, 0, 0.05, 0.75, 1.1).box("paint", "#c4402f", s * 0.35, 2.1, 0, 0.02, 0.28, 0.4).add("paint", "#ff6a2a", ring(0.24, 0.022, 18), s * 0.62, 2.12, 0, HALF); for (let i = 0; i < 8; i++) { const a = i * 0.785; k.bar("cloth", WHITE, [s * 0.62 + Math.cos(a) * 0.23, 2.1, Math.sin(a) * 0.23], [s * 0.62 + Math.cos(a + 0.5) * 0.14, 1.75, Math.sin(a + 0.5) * 0.14], 0.01, 4); } },
   weights(k) { k.block("rubber", "#22252d", 0, 0.42, 0, 1.3, 0.12, 0.34, 0.05); for (const x of [-0.5, 0.5]) k.box("metal", STEEL, x, 0, 0, 0.08, 0.44, 0.4); for (const z of [-0.32, 0.32]) k.box("metal", STEEL, -0.5, 0, z, 0.06, 0.95, 0.06); k.bar("metal", PALE, [-0.5, 0.96, -0.62], [-0.5, 0.96, 0.62], 0.022); for (const z of [-0.56, -0.47, 0.47, 0.56]) k.add("rubber", Math.abs(z) > 0.5 ? "#b0433a" : "#2f3440", cyl(0.23, 0.23, 0.07, 20), -0.5, 0.96, z, HALF); for (const z of [-0.2, 0.2]) k.add("rubber", "#2f3440", cyl(0.1, 0.1, 0.1, 12), 0.75, 0.1, z + 0.15, HALF).add("rubber", "#2f3440", cyl(0.1, 0.1, 0.1, 12), 0.75, 0.1, z - 0.1, HALF); },
   planter(k, L, _D, p) { k.block("wood", "#6b4a30", 0, 0, 0, L - 0.06, 0.4, 0.84, 0.03).box("ground", "#33241a", 0, 0.36, 0, L - 0.2, 0.07, 0.7).box("glow", "#b45cff", 0, 0.41, 0.43, L - 0.2, 0.02, 0.01); each(L - 0.2, 0.4, (x, i) => { const r = hash(p.x + i, p.y), h = 0.22 + r * 0.25; for (let j = 0; j < 5; j++) k.add("leaf", r > 0.5 ? "#4f9a3a" : "#79ad3e", ball(0.15, 1.5, 0.28, 0.6, 8), x + Math.cos(j * 1.26 + r) * 0.13, 0.44 + h * 0.6, Math.sin(j * 1.26 + r) * 0.15, 0, -j * 1.26 - r, 0.7); k.add("leaf", r > 0.5 ? "#e0483a" : "#f0a83a", ball(0.055, 1, 1, 1, 8), x + 0.07, 0.46 + h, 0.1).add("leaf", r > 0.5 ? "#e0483a" : "#f0a83a", ball(0.05, 1, 1, 1, 8), x - 0.09, 0.4 + h, 0.16); }); },
   hay(k, L) { each(L, 1, (x, i) => { k.block("fur", "#c9a04a", x, 0, 0, 0.94, 0.62, 0.76, 0.12, i * 0.1); for (const z of [-0.2, 0.2]) k.box("cloth", "#8c3f36", x, 0.0, z, 0.96, 0.635, 0.04, i * 0.1); }); k.block("fur", "#d8b35a", 0, 0.62, 0, 0.8, 0.45, 0.6, 0.1, 0.3); },
@@ -142,40 +112,48 @@ function furniture() {
     const across = p.w >= p.h, cx = p.x + p.w / 2, cz = p.y + p.h / 2, square = p.w === p.h;
     const open = (x: number, y: number) => tiles[at(Math.floor(x), Math.floor(y))] === T.FLOOR;
     let ry = across ? (square || open(cx, p.y + p.h + 0.5) || !open(cx, p.y - 0.5) ? 0 : Math.PI) : open(p.x + p.w + 0.5, cz) ? HALF : -HALF;
-    if (p.kind === "bed" && (p.y === 41 || p.y === 53 || p.y === 60)) ry = 0;
+    if (p.kind === "bed") ry = p.y === 18 ? -HALF : HALF; // pillow by the wall
     MODELS[p.kind]?.(c.at(cx, cz, ry), Math.max(p.w, p.h), Math.min(p.w, p.h), p, hash(p.x, p.y));
     if (p.kind === "arm") c.at(cx, cz).add("metal", MID, cyl(0.34, 0.42, 0.3, 16), 0, 0.15, 0).add("paint", AMBER, cyl(0.3, 0.34, 0.1, 16), 0, 0.35, 0);
     if (p.kind === "pool") { const m = new THREE.Mesh(new THREE.PlaneGeometry(p.w - 0.4, p.h - 0.4).rotateX(-HALF), poolMaterial("#1fb4ff")); m.position.set(cx, 0.3, cz); pools.push(m); }
   }
   for (const o of [CONSOLE, BEACON]) c.at(o.x, o.y).block("metal", MID, 0, 0, 0, 0.62, 0.72, 0.42, 0.05).add("metal", DARK, new THREE.BoxGeometry(0.66, 0.06, 0.5), 0, 0.77, 0.02, 0.3).add("glow", "#28e6ff", new THREE.BoxGeometry(0.42, 0.01, 0.16), 0, 0.82, -0.08, 0.3);
-  const g = c.build(); g.add(...pools); return g;
+  const g = c.build(); if (pools.length) g.add(...pools); return g;
 }
 
-/** The dock, the gate, the drain, rocks and buoys. */
+/** The pier, the gate, the drain, rocks and palm trees. */
 function outside() {
-  const c = new Chunks(40);
-  const b = EXIT_AREA.boat;
-  for (let i = 0; i < 9; i++) c.at(127.5 + i * 0.36, b.y + b.h / 2).box("wood", i % 2 ? "#7a5a3e" : "#6c4e35", 0, -0.12, 0, 0.33, 0.12, 7.4);
-  for (const x of [127.6, 130.3]) for (const z of [35, 38.5, 42]) c.at(x, z).add("wood", "#4a3626", cyl(0.14, 0.16, 3, 10), 0, -0.9, 0).add("metal", AMBER, cyl(0.15, 0.15, 0.1, 10), 0, 0.5, 0);
-  for (const z of [35, 42]) c.at(130.3, z).add("glow", "#4be08a", ball(0.11), 0, 0.68, 0);
+  const c = new Chunks(40, 0.045), b = EXIT_AREA.boat;
+  for (let i = 0; i < 6; i++) c.at(63.2 + i * 0.42, b.y + b.h / 2).box("wood", i % 2 ? "#c58a55" : "#b87c48", 0, -0.14, 0, 0.4, 0.14, 5);
+  for (const x of [63.3, 65.4]) for (const z of [39, 44]) c.at(x, z).add("wood", "#8f5c36", cyl(0.17, 0.2, 3, 10), 0, -0.8, 0).add("paint", "#ffffff", cyl(0.19, 0.19, 0.16, 10), 0, 0.5, 0);
   const g = EXIT_AREA.gate;
-  for (const x of [g.x - 0.4, g.x + g.w + 0.4]) c.at(x, g.y - 0.6).block("concrete", "#6b7384", 0, -0.5, 0, 0.9, 2.9, 0.9, 0.08).block("metal", DARK, 0, 2.4, 0, 1.05, 0.2, 1.05, 0.05).box("glow", "#4be08a", 0, 0.5, 0.46, 0.12, 1.5, 0.02).add("glow", "#ff4b5e", ball(0.13), 0, 2.72, 0);
-  c.at(g.x + g.w / 2, g.y - 0.6).block("metal", MID, 0, 2.15, 0, g.w, 0.32, 0.4, 0.05).box("glow", "#4be08a", 0, 2.25, 0.21, g.w * 0.8, 0.08, 0.01);
-  for (const x of [g.x - 0.3, g.x + g.w + 0.3]) c.at(x, 88.5).box("metal", STEEL, 0, 0, 0, 0.08, 0.9, 5).box("metal", STEEL, 0, 0.9, 0, 0.12, 0.05, 5);
+  for (const x of [g.x - 0.5, g.x + g.w + 0.5]) c.at(x, 51.6).block("paint", "#7381c4", 0, -0.4, 0, 1, 2.9, 1, 0.12).block("paint", "#ffd23d", 0, 2.5, 0, 1.2, 0.25, 1.2, 0.08).add("glow", "#ff4b5e", ball(0.16), 0, 2.9, 0);
+  c.at(g.x + g.w / 2, 51.6).block("paint", "#ffd23d", 0, 2.1, 0, g.w, 0.4, 0.4, 0.1);
+  for (let i = 0; i < 8; i++) c.at(34, 54.2 + i * 0.5).box("wood", i % 2 ? "#c58a55" : "#b87c48", 0, -0.14, 0, 4, 0.14, 0.48);
   const d = EXIT_AREA.drain;
-  c.at(d.x, d.y + 1).add("concrete", "#6b7384", new THREE.TorusGeometry(1.25, 0.24, 10, 28), 0, 0.3, 0, 0, HALF).add("glow", "#4be08a", ring(1.05, 0.03, 32), 0.12, 0.3, 0, 0, HALF);
+  c.at(d.x, d.y + 1).add("paint", "#8f9bd6", new THREE.TorusGeometry(1.2, 0.24, 10, 28), 0, 0.3, 0, 0, HALF);
   let made = 0;
-  for (let i = 0; i < 5200 && made < 520; i++) {
+  for (let i = 0; i < 4000 && made < 90; i++) {
     const x = -8 + hash(i, 1) * (W + 16), z = -8 + hash(i, 2) * (H + 18), q = coastDistance(x, z);
-    if (q < -1.1 || q > 1.3 || (x > 126 && z > 33 && z < 45)) continue;
-    const s = 0.25 + hash(i, 3) ** 2 * 1.1; made++;
-    c.at(x, z, hash(i, 4) * 6).add("rock", hash(i, 5) > 0.5 ? "#5d6068" : "#4a4d57", new THREE.DodecahedronGeometry(s, 0).scale(1, 0.6 + hash(i, 6) * 0.5, 0.85), 0, q > 0 ? -0.8 - q * 0.3 : -0.12, 0, hash(i, 7), 0, hash(i, 8));
+    if (q < -0.9 || q > 1 || (x > 60 && z > 37 && z < 46) || (z > 52 && x > 30 && x < 38)) continue;
+    const r = 0.35 + hash(i, 3) * 0.6; made++;
+    c.at(x, z, hash(i, 4) * 6).add("rock", hash(i, 5) > 0.5 ? "#a9a6b8" : "#918ea6", new THREE.DodecahedronGeometry(r, 0).scale(1, 0.7, 0.9), 0, q > 0 ? -0.8 : -0.1, 0);
+  }
+  // Palm trees wherever there is bare sand away from the walls
+  const trees: number[][] = [];
+  for (let i = 0; i < 6000 && trees.length < 16; i++) {
+    const x = -4 + hash(i, 11) * (W + 8), z = -4 + hash(i, 12) * (H + 10), tx = Math.floor(x), ty = Math.floor(z);
+    if (coastDistance(x, z) > -0.5 || trees.some(([a, b]) => Math.hypot(a - x, b - z) < 4)) continue;
+    let near = false; for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) { const u = tx + p, v = ty + q; if (u >= 0 && v >= 0 && u < W && v < H && (isFloor(u, v) || isWall(u, v))) near = true; }
+    if (near) continue; trees.push([x, z]);
+    const k = c.at(x, z, hash(i, 13) * 6); for (let j = 0; j < 5; j++) k.add("wood", j % 2 ? "#b98352" : "#a97445", cyl(0.13 - j * 0.012, 0.16 - j * 0.012, 0.46, 9), j * j * 0.025, 0.2 + j * 0.42, 0, 0, 0, -j * 0.09);
+    for (let j = 0; j < 7; j++) { const a = j * 0.898; for (const [o, y, r] of [[0.35, 2.25, 0.36], [0.85, 2.12, 0.34], [1.25, 1.82, 0.24]]) k.add("leaf", j % 2 ? "#4cc25e" : "#3aa850", ball(r, 1.35, 0.3, 0.7, 8), 0.4 + Math.cos(a) * o, y, Math.sin(a) * o, 0, -a, 0); }
   }
   return c.build();
 }
 /** A tiny glowing copy of the prison over the table in the control centre. */
 function hologram() {
-  const pos: number[] = [], k = 2.2 / W;
+  const pos: number[] = [], k = 2 / W;
   for (const r of wallRuns()) {
     const a = [(r.x - W / 2) * k, (r.y - H / 2) * k, (r.x + r.w - W / 2) * k, (r.y + r.h - H / 2) * k], q = [[a[0], a[1]], [a[2], a[1]], [a[2], a[3]], [a[0], a[3]]];
     for (let i = 0; i < 4; i++) { const u = q[i], v = q[(i + 1) % 4]; pos.push(u[0], 0.06, u[1], v[0], 0.06, v[1], u[0], 0, u[1], u[0], 0.06, u[1]); }

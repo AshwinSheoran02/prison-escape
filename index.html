@@ -8,26 +8,26 @@
 </head>
 <body>
 <div class="hud" id="hud" hidden>
-  <div class="clock"><div class="big" id="time">0.00</div><p id="sector"></p><p class="rival" id="rival"></p></div>
-  <div class="map"><canvas id="mini" width="792" height="564"></canvas><ul id="exits"></ul></div>
+  <div class="clock"><div class="big" id="time">0.00</div><p id="sector"></p><p class="level" id="level" data-level="1"></p><p class="rival" id="rival"></p></div>
+  <div class="map"><canvas id="mini" width="726" height="616"></canvas><ul id="exits"></ul></div>
   <div class="prompt" id="prompt" hidden><i></i><span></span></div>
   <div class="alert" id="alert"><p></p><div class="bar"><i></i></div></div>
   <div class="foot">
-    <div class="pace" id="pace" data-pace="0"><div><b id="paceName">Still</b><span id="paceNoise">Silent</span></div><div class="steps"><i></i><i></i><i></i></div></div>
+    <div class="pace" id="pace" data-pace="0"><div><b id="paceName">Standing</b><span id="paceNoise">Silent</span></div><div class="steps"><i></i><i></i><i></i></div></div>
     <div class="cans" id="cans"></div>
-    <div class="tips"><kbd>Shift</kbd> run <kbd>C</kbd> sneak <kbd>Space</kbd> throw <kbd>E</kbd> use <kbd>M</kbd> map <kbd>R</kbd> restart</div>
+    <div class="tips"><kbd>Shift</kbd> run <kbd>C</kbd> crouch <kbd>Space</kbd> throw <kbd>E</kbd> use <kbd>M</kbd> map <kbd>R</kbd> restart</div>
   </div>
 </div>
 <section class="panel" id="menu">
   <h1 id="head">Prison escape</h1>
-  <p id="blurb">One hundred cells, ten areas, four ways out. Pick a route, then break out before the time to beat runs out.</p>
+  <p id="blurb">Your cell door is open. Four doors, four ways out, and security gets tighter the further you go.</p>
   <div class="routes" id="routes"></div>
   <button class="go" id="go">Break out</button>
   <h2>Controls</h2>
   <dl class="keys">
     <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk. The arrow keys work too</dd>
-    <dt><kbd>Shift</kbd></dt><dd>Run. Fast, but guards hear it from far away</dd>
-    <dt><kbd>C</kbd></dt><dd>Sneak. Slow and silent, and safe on heat floors</dd>
+    <dt><kbd>Shift</kbd></dt><dd>Run. Fast, but guards nearby hear it</dd>
+    <dt><kbd>C</kbd></dt><dd>Crouch on or off. Slow and silent, safe on heat floors</dd>
     <dt><kbd>Space</kbd></dt><dd>Throw a can. Or click where it should land</dd>
     <dt><kbd>E</kbd></dt><dd>Hold to use a console or wake the donkey</dd>
     <dt><kbd>M</kbd> <kbd>R</kbd> <kbd>Esc</kbd></dt><dd>Full map, restart, menu</dd>

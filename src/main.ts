@@ -1,5 +1,5 @@
 import "./style.css";
-import { BEACON, CONSOLE, DONKEY, EXIT_AREA, EXIT_NAME, EXITS, H, LABELS, PATROLS, SECTORS, W, at, props, zone, type Exit } from "./map.ts";
+import { BEACON, CONSOLE, DONKEY, EXIT_AREA, EXIT_NAME, EXITS, H, LABELS, LEVEL, LEVEL_NAME, PATROLS, SECTORS, W, at, props, zone, type Exit } from "./map.ts";
 import { BOAT, CARGO, DT, MAX_CANS, Sim, TIDE, angDiff } from "./sim.ts";
 import { C, paintFloor, wallRuns, type Pose, type View } from "./art.ts";
 import { make2d } from "./view2d.ts";
@@ -13,7 +13,7 @@ const store = {
   get<T>(k: string, d: T): T { try { return JSON.parse(localStorage.getItem("prison-escape." + k) ?? "") as T; } catch { return d; } },
   set(k: string, v: unknown) { try { localStorage.setItem("prison-escape." + k, JSON.stringify(v)); } catch { /* private window */ } },
 };
-const best = store.get<Partial<Record<Exit, number>>>("best3", {});
+const best = store.get<Partial<Record<Exit, number>>>("best4", {});
 // The flat view is only for filming the training runs: add ?view=2d to the address
 let mode: "3d" | "2d" = new URLSearchParams(location.search).get("view") === "2d" ? "2d" : "3d";
 let target = store.get<Exit>("target", "gate"), sound = store.get("sound", true);
@@ -37,16 +37,16 @@ addEventListener("resize", resize);
 
 let sim = new Sim(), menu = true, overview = false, ended = 0;
 const keys = new Set<string>(), mouse = { x: 0, y: 0 };
-let throwAt: number | null = null;
+let throwAt: number | null = null, crouch = false;
 let noises: { x: number; y: number; r: number; age: number }[] = [];
 
 function start() {
-  sim = new Sim(); menu = false; overview = false; ended = 0; noises = []; throwAt = null; acc = 0; snap();
+  sim = new Sim(); menu = false; overview = false; ended = 0; noises = []; throwAt = null; crouch = false; acc = 0; snap();
   $("menu").hidden = true; $("hud").hidden = false; (document.activeElement as HTMLElement | null)?.blur();
   play("door");
 }
 const fmt = (s: number) => s.toFixed(2);
-function showMenu(head = "Prison escape", blurb = "One hundred cells, ten areas, four ways out. Pick a route, then break out before the time to beat runs out.", go = "Break out") {
+function showMenu(head = "Prison escape", blurb = "Your cell door is open. Four doors, four ways out, and security gets tighter the further you go.", go = "Break out") {
   menu = true; $("menu").hidden = false; $("hud").hidden = true;
   $("head").textContent = head; $("blurb").textContent = blurb; $("go").textContent = go; keys.clear(); routes();
 }
@@ -76,6 +76,8 @@ addEventListener("keydown", (e) => {
   if (/^(Arrow|Space|Tab)/.test(k)) e.preventDefault();
   if (e.repeat) return;
   keys.add(k);
+  if (k === "KeyC") crouch = !crouch;
+  if (k.startsWith("Shift")) crouch = false; // running means standing up
   if (k === "KeyM") overview = !overview;
   if (k === "KeyR") start();
   if (k === "Escape") showMenu("Paused", "The clock restarts when you go back in.", "Start again");
@@ -104,25 +106,25 @@ function ghostAt(t: number): Pose | null {
 }
 
 // ---- Heads-up display --------------------------------------------------------
-const Q = 6; // map pixels per metre
+const Q = 11; // map pixels per metre
 const mini = $<HTMLCanvasElement>("mini"), mg = mini.getContext("2d")!, base = document.createElement("canvas");
 base.width = mini.width; base.height = mini.height;
 function paintMap() {
-  const g = base.getContext("2d")!; g.clearRect(0, 0, base.width, base.height); g.globalAlpha = 0.8; paintFloor(g, Q); g.globalAlpha = 1;
-  g.fillStyle = "#0c1220"; for (const p of props) g.fillRect(p.x * Q, p.y * Q, p.w * Q, p.h * Q);
-  g.fillStyle = "#c3d2f5"; for (const r of wallRuns()) g.fillRect(r.x * Q, r.y * Q, r.w * Q, r.h * Q);
+  const g = base.getContext("2d")!; g.clearRect(0, 0, base.width, base.height); paintFloor(g, Q);
+  g.fillStyle = "rgba(20,26,60,.55)"; for (const p of props) g.fillRect(p.x * Q, p.y * Q, p.w * Q, p.h * Q);
+  g.fillStyle = "#e3eaff"; for (const r of wallRuns()) g.fillRect(r.x * Q, r.y * Q, r.w * Q, r.h * Q);
 }
 /** Area names are drawn last, so nothing on the map covers them. */
 function mapNames() {
   const here = zone[at(Math.floor(sim.p.x), Math.floor(sim.p.y))];
-  mg.font = '700 29px "Chakra Petch", "Arial Narrow", sans-serif'; mg.textAlign = "center"; mg.textBaseline = "middle"; mg.lineJoin = "round";
+  mg.font = '400 34px "Lilita One", Impact, sans-serif'; mg.textAlign = "center"; mg.textBaseline = "middle"; mg.lineJoin = "round";
   for (const [n, x, y] of LABELS) {
-    const px = Math.max(66, Math.min(mini.width - 74, x * Q)), py = y * Q;
+    const px = x * Q, py = y * Q;
     mg.lineWidth = 8; mg.strokeStyle = "rgba(6,10,20,.92)"; mg.strokeText(n, px, py);
     mg.fillStyle = zone[at(x, y)] === here ? C.warn : "#ffffff"; mg.fillText(n, px, py);
   }
 }
-paintMap(); document.fonts?.ready.then(paintMap);
+paintMap(); document.fonts?.addEventListener("loadingdone", paintMap);
 function exitState(e: Exit): [string, boolean] {
   if (e === "gate") return ["Follow a robot", true];
   if (e === "boat") { const m = sim.t % BOAT.period; return sim.boatIn() ? [`Leaves in ${Math.ceil(BOAT.to - m)}`, true] : [`Docks in ${Math.ceil((BOAT.from - m + BOAT.period) % BOAT.period)}`, false]; }
@@ -135,14 +137,15 @@ $("cans").append("Cans", ...Array.from({ length: MAX_CANS }, () => document.crea
 const PROMPT: Record<string, [string, number]> = { console: ["Hold E to cut the cameras", 2], beacon: ["Hold E to call the cargo drone", 1.2], donkey: ["Hold E to ask the donkey for noise", 0.4] };
 const say = (el: Element, t: string) => { if (el.textContent !== t) el.textContent = t; };
 function hud(now: number) {
-  say($("time"), fmt(sim.t)); say($("sector"), SECTORS[zone[at(Math.floor(sim.p.x), Math.floor(sim.p.y))]]);
+  say($("time"), fmt(sim.t)); const area = zone[at(Math.floor(sim.p.x), Math.floor(sim.p.y))]; say($("sector"), SECTORS[area]);
+  $("level").dataset.level = String(LEVEL[area]); say($("level"), LEVEL[area] === 1 ? "Safe: nobody minds you here" : `Security: ${LEVEL_NAME[LEVEL[area]].toLowerCase()}`);
   const r = rivals[target]; say($("rival"), r ? `${EXIT_NAME[target]}: beat ${fmt(r.time)}` : "");
   for (const { e, li, s } of exitRows) { const [t, on] = exitState(e); say(s, t); li.className = on ? "on" : ""; }
   [...$("cans").querySelectorAll("i")].forEach((c, i) => (c.className = i < sim.ammo ? "" : "used"));
   const al = $("alert"), loud = sim.alarm > 0;
-  al.hidden = !loud && sim.sus <= 0; al.className = loud ? "alert loud" : "alert";
-  say(al.querySelector("p")!, loud ? (sim.lock > 0 ? "Alarm! Doors locked" : "Alarm! Hide") : sim.seenBy ? `Seen by ${sim.seenBy}` : "Losing interest");
-  al.querySelector<HTMLElement>(".bar i")!.style.width = `${(loud ? sim.alarm / 13 : sim.sus) * 100}%`;
+  al.hidden = !loud && sim.sus <= 0 && sim.sentBack <= 0; al.className = loud || sim.sentBack > 0 ? "alert loud" : "alert";
+  say(al.querySelector("p")!, sim.sentBack > 0 ? "Back to your cell! The clock is still running" : loud && LEVEL[area] === 1 ? "Blend in, they are giving up" : loud ? (sim.lock > 0 ? "Alarm! Doors locked" : "Alarm! Hide") : sim.seenBy ? `Seen by ${sim.seenBy}` : "Losing interest");
+  al.querySelector<HTMLElement>(".bar i")!.style.width = `${(loud ? sim.alarm / 10 : sim.sus) * 100}%`;
   const pr = $("prompt"); pr.hidden = !sim.prompt;
   if (sim.prompt) { const [t, need] = PROMPT[sim.prompt]; say(pr.querySelector("span")!, t); pr.querySelector("i")!.style.width = `${(sim.hold / need) * 100}%`; }
   // Map
@@ -154,19 +157,19 @@ function hud(now: number) {
   mapNames();
   EXITS.forEach((e, i) => {
     const a = EXIT_AREA[e], x = Math.max(3.5, Math.min(W - 3.5, a.x + a.w / 2)), y = Math.min(H - 3.5, a.y + a.h / 2);
-    dot(x, y, e === target ? 18 + Math.sin(now * 5) * 2 : 15, C.good); mg.fillStyle = C.ink; mg.font = '700 23px "Chakra Petch", sans-serif'; mg.fillText(String(i + 1), x * Q, y * Q + 1);
+    dot(x, y, e === target ? 18 + Math.sin(now * 5) * 2 : 15, C.good); mg.fillStyle = C.ink; mg.font = '400 25px "Lilita One", Impact, sans-serif'; mg.fillText(String(i + 1), x * Q, y * Q + 1);
   });
   dot(sim.p.x, sim.p.y, 11, C.prisoner);
   // Pace: how fast, and how far it can be heard
-  const pace = sim.p.speed < 0.2 ? 0 : sim.p.sneak ? 1 : sim.p.run ? 3 : 2;
-  $("pace").dataset.pace = String(pace); say($("paceName"), ["Still", "Sneaking", "Walking", "Running"][pace]); say($("paceNoise"), ["Silent", "Silent", "Heard close by", "Heard far away"][pace]);
+  const pace = sim.p.sneak ? 1 : sim.p.speed < 0.2 ? 0 : sim.p.run ? 3 : 2;
+  $("pace").dataset.pace = String(pace); say($("paceName"), ["Standing", "Crouching", "Walking", "Running"][pace]); say($("paceNoise"), ["Silent", "Silent", "A little noise", "Loud"][pace]);
 }
 
 function finish() {
   const t = sim.t;
-  if (sim.status === "caught") return showMenu("Caught!", `The robots got you in the ${SECTORS[zone[at(Math.floor(sim.p.x), Math.floor(sim.p.y))]].toLowerCase()} after ${fmt(t)} seconds.`, "Try again");
+  if (sim.status === "caught") return showMenu("Caught!", `The robots got you at the ${SECTORS[zone[at(Math.floor(sim.p.x), Math.floor(sim.p.y))]].toLowerCase()} after ${fmt(t)} seconds.`, "Try again");
   const e = sim.exit!, r = rivals[e], first = !best[e] || t < best[e]!;
-  if (first) { best[e] = +t.toFixed(2); store.set("best3", best); }
+  if (first) { best[e] = +t.toFixed(2); store.set("best4", best); }
   const gap = r ? t - r.time : 0;
   showMenu("You're out!", `${EXIT_NAME[e]} in ${fmt(t)} seconds.` + (r ? (gap < 0 ? ` That beats the time by ${fmt(-gap)}.` : ` ${fmt(gap)} behind the time to beat.`) : "") + (first ? " Your best yet." : ""), "Go again");
 }
@@ -184,7 +187,7 @@ function frame(ms: number) {
       a0 = a1;
       sim.step(menu ? { mx: 0, my: 0 } : {
         mx: +on("KeyD", "ArrowRight") - +on("KeyA", "ArrowLeft"), my: +on("KeyS", "ArrowDown") - +on("KeyW", "ArrowUp"),
-        run: on("ShiftLeft", "ShiftRight"), sneak: on("KeyC", "KeyQ"), use: on("KeyE"), throwAt,
+        run: on("ShiftLeft", "ShiftRight"), sneak: crouch, use: on("KeyE"), throwAt,
       });
       throwAt = null; a1 = poses();
       if (!menu) for (const e of sim.events) {

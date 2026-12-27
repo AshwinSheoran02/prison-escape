@@ -77,8 +77,8 @@ const coastTexture = (() => {
   return t;
 })();
 const SHADOW_RANGE = 440;
-export const sunDir = new T.Vector3(-100, 88, -44).normalize();
-const sunColor = new T.Color("#ffdcb4");
+export const sunDir = new T.Vector3(-84, 100, -40).normalize();
+const sunColor = new T.Color("#ffeccb");
 
 // Shared by every shader. Setting a strength to 0 switches that effect off.
 export const fx = {
@@ -309,7 +309,7 @@ type Surface = {
 };
 /** Every surface in the game. Colours come from the shapes themselves. */
 const SURFACES = {
-  concrete: { kind: "concrete", scale: 0.25, bump: 0.7, rim: 0.25, tint: 0.5 },
+  concrete: { kind: "plain", scale: 0.4, bump: 0.25, rim: 0.3, tint: 0.2 },
   metal: { kind: "metal", scale: 0.5, bump: 0.3, metal: 0.65, rough: -0.05, rim: 0.5, tint: 0.35 },
   paint: { kind: "plain", scale: 0.6, bump: 0.12, rough: -0.2, metal: 0.1, rim: 0.4, tint: 0.2 },
   rubber: { kind: "plain", scale: 2, bump: 0.2, rough: 0.2, rim: 0.3 },
@@ -320,11 +320,11 @@ const SURFACES = {
   leaf: { kind: "leaf", scale: 1.2, bump: 0.4, scatter: 0.9, rim: 0.3, tint: 0.4 },
   glass: { kind: "plain", scale: 0.4, bump: 0, rough: -0.5, metal: 0.3, rim: 1, tint: 0 },
   rock: { kind: "rock", scale: 0.22, bump: 1, rim: 0.35, tint: 0.7 },
-  ground: { kind: "rock", scale: 0.16, bump: 0.9, rim: 0.2, tint: 0.7 },
-  floorConcrete: { kind: "concrete", scale: 0.25, bump: 0.6, rough: -0.12, tint: 0.4 },
-  floorPlate: { kind: "plate", scale: 0.25, bump: 0.8, metal: 0.35, tint: 0.5 },
-  floorTile: { kind: "tile", scale: 0.25, bump: 0.6, tint: 0.25 },
-  floorGrass: { kind: "grass", scale: 0.25, bump: 0.8, scatter: 0.1, tint: 0.7 },
+  ground: { kind: "rock", scale: 0.1, bump: 0.4, rim: 0.2, tint: 0.25 },
+  floorConcrete: { kind: "plain", scale: 0.3, bump: 0.2, rough: -0.1, tint: 0.15 },
+  floorPlate: { kind: "tile", scale: 0.125, bump: 0.4, rough: -0.05, tint: 0.12 },
+  floorTile: { kind: "tile", scale: 0.125, bump: 0.5, tint: 0.1 },
+  floorGrass: { kind: "grass", scale: 0.16, bump: 0.5, scatter: 0.15, tint: 0.3 },
 } satisfies Record<string, Surface>;
 export type SurfaceName = keyof typeof SURFACES;
 
@@ -474,13 +474,13 @@ varying vec3 vDir; uniform vec3 uSun,uSunColor; uniform float uTime,uDisc;
 ${NOISE}
 void main(){
   vec3 d=normalize(vDir); float h=max(d.y,0.),s=max(dot(d,uSun),0.);
-  vec3 c=mix(vec3(.62,.46,.52),vec3(.05,.11,.34),pow(smoothstep(0.,.75,h),.5));
+  vec3 c=mix(vec3(.50,.76,.92),vec3(.07,.27,.66),pow(smoothstep(0.,.75,h),.6));
   c+=uSunColor*(pow(s,6.)*.1+pow(s,60.)*.25);
   if(d.y>.015){
     vec2 p=d.xz/(d.y+.12)*1.1+uTime*.006;
     float n=fxFbm(p*1.3+fxFbm(p*2.)*.7),cov=smoothstep(.46,.70,n);
     float shade=fxFbm(p*1.3+uSun.xz*.22+.3);
-    vec3 cloud=mix(vec3(1.35,.95,.8),vec3(.38,.36,.56),smoothstep(.35,.75,shade*.6+cov*.4));
+    vec3 cloud=mix(vec3(1.5,1.45,1.38),vec3(.66,.76,.88),smoothstep(.35,.75,shade*.6+cov*.4));
     c=mix(c,cloud+uSunColor*pow(s,8.)*.5,cov*smoothstep(.015,.16,d.y)*.85);
   }
   c+=uSunColor*smoothstep(.99945,.9998,s)*24.*uDisc;
@@ -511,7 +511,7 @@ export function addSky(scene: T.Scene, renderer: T.WebGLRenderer) {
   skyUniforms.uDisc.value = 0;
   const pmrem = new T.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(env, 0.02).texture;
-  scene.environmentIntensity = 0.65;
+  scene.environmentIntensity = 0.55;
   pmrem.dispose();
   skyUniforms.uDisc.value = 1;
   sky.renderOrder = -1;
@@ -611,7 +611,7 @@ void main(){
   float F=.02+.98*pow(1.-nv,5.);
   vec2 uv=vM.xy/vM.w+s*vec2(.16,.22);
   vec3 refl=mix(vec3(.45,.68,.8),min(texture2D(tReflect,clamp(uv,.001,.999)).rgb,vec3(6.)),uReflect);
-  vec3 body=mix(vec3(.06,.42,.46),vec3(.006,.07,.17),1.-exp(-depth*.32));
+  vec3 body=mix(vec3(.10,.62,.62),vec3(.01,.20,.40),1.-exp(-depth*.32));
   // Light scattered through the crests.
   body+=vec3(.05,.32,.27)*(pow(max(dot(V,-uSun),0.),3.)+.12)*smoothstep(-.1,1.,vCrest)*smoothstep(8.,60.,d);
   vec3 H=normalize(V+uSun);
@@ -625,9 +625,9 @@ void main(){
   float foam=clamp(breaker*.8*lace+edge*(.35+.65*lace),0.,1.);
   // Glowing plankton stirred up where the waves move
   float glowy=pow(fxNoise(p*2.6+t*.35)*fxNoise(p*1.1-t*.2),4.)*smoothstep(.45,.8,fxFbm(p*.12+t*.03));
-  c+=vec3(.05,1.1,.95)*glowy*9.;
+  c+=vec3(.05,1.1,.95)*glowy*1.5;
   c=mix(c,vec3(.72,.8,.88),foam*.85);
-  c=mix(c,vec3(.62,.46,.52),smoothstep(230.,440.,dist)*.9*smoothstep(.75,.2,V.y)); // hides the edge of the sea plane
+  c=mix(c,vec3(.50,.76,.92),smoothstep(230.,440.,dist)*.9*smoothstep(.75,.2,V.y)); // hides the edge of the sea plane
   gl_FragColor=vec4(c,max(alpha,foam)*smoothstep(0.,.03,depth));
 }`,
     }),
@@ -685,7 +685,7 @@ export class Pipeline {
   private mixed: T.WebGLRenderTarget;
   private mirror: T.WebGLRenderTarget;
   private mirrorCam = new T.PerspectiveCamera();
-  private bloom = new UnrealBloomPass(new T.Vector2(4, 4), 0.45, 0.6, 1.15);
+  private bloom = new UnrealBloomPass(new T.Vector2(4, 4), 0.3, 0.5, 1.3);
   private output = new OutputPass();
   private frames = 0;
   private times: number[] = [];
@@ -850,7 +850,7 @@ export class Pipeline {
     r.setRenderTarget(this.mixed);
     this.mixQuad.render(r);
     if (fx.uBloom.value > 0) {
-      this.bloom.strength = 0.45 * fx.uBloom.value;
+      this.bloom.strength = 0.3 * fx.uBloom.value;
       this.bloom.render(r, this.main, this.mixed, 0, false);
     }
     this.output.render(r, this.main, this.mixed, 0, false);
@@ -891,8 +891,21 @@ void main(){
 /** Beams, rings and dust: additive light with a moving scan band. */
 export function beamMaterial() {
   return new T.ShaderMaterial({
-    uniforms: { uTime: fx.uTime }, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
+    uniforms: { uTime: fx.uTime }, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.NormalBlending,
     vertexShader: "attribute vec4 tint; attribute float band; varying vec4 vT; varying float vB; void main(){ vT=tint; vB=band; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
-    fragmentShader: "varying vec4 vT; varying float vB; uniform float uTime; void main(){ float s=vB<0.?1.:.72+.28*smoothstep(.55,1.,sin(vB*5.-uTime*6.)); gl_FragColor=vec4(vT.rgb*vT.a*s,1.); }",
+    fragmentShader: "varying vec4 vT; varying float vB; uniform float uTime; void main(){ float s=vB<0.?1.:.72+.28*smoothstep(.55,1.,sin(vB*5.-uTime*6.)); gl_FragColor=vec4(vT.rgb,clamp(vT.a*s,0.,1.)); }",
   });
+}
+
+/** Cartoon paint: light falls in three clear steps, with the same soft shadows and
+ *  a bright rim where a shape turns away from the camera. */
+export function toonMaterial() {
+  const steps = new T.DataTexture(new Uint8Array([120, 185, 232, 255]), 4, 1, T.RedFormat);
+  steps.needsUpdate = true;
+  const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: steps });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, fx);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", "outgoingLight+=diffuseColor.rgb*pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.)*.55;\n#include <opaque_fragment>");
+  };
+  return m;
 }
